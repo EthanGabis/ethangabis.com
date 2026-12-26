@@ -1,0 +1,205 @@
+/* the four faces, served from this site */
+@font-face { font-family: 'Heebo'; src: url('@fontsource-variable/heebo/files/heebo-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'Instrument Sans'; src: url('@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2') format('woff2'); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: 'Inter'; src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'JetBrains Mono'; src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2'); font-weight: 100 800; font-display: swap; }
+/* Single committed dark look: the photos are the light; the page is the dark around them. */
+:root {
+  --ground: #05060c;
+  --bar: 48px;
+  --cyan: #1efcff;
+  --ink: #ffffff;
+  --sans: 'Instrument Sans', 'Helvetica Neue', Arial, sans-serif;
+  --display: 'Heebo', 'Helvetica Neue', Arial, sans-serif;   /* the name on the mountain, and everything the site itself says */
+  --mono: 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--ground); }   /* no native scroll (and no rubber band): src/scroll.ts owns the wheel and the finger */
+body { color: var(--ink); font-family: var(--sans); touch-action: none; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+
+.root { position: fixed; inset: 0; height: 100vh; height: 100dvh; overflow: hidden;
+  background: var(--ground) url('data:image/webp;base64,UklGRmABAABXRUJQVlA4IFQBAABQCACdASowABsAPrVSoEynJKMiJWzI4BaJbACdMsuzt8RyF718ACWMwQDCocpMYQ6bs97BeAi0v70c/wYv3vEFgif84GwelnZNtAAA/iLILJ/NRsTKz0ObpZuiBFbVBF4x6nM2i7glhYWoPpjcWct7/8j8Y9X1PrHP/pjfR3NePH7FK3YV3q3PIlqWVnWakyyeutaitu+6Rto3GLPqHcXnQewiJ1FCjawEuo88Uask7P8p79ZBxkN//FLyTzO9xxqMBBfnl3b9+cjuTKCJlCd7XffoRREduzBIyokVaVlkeIU8naoFiZoAfDpnuyrQwo5bacuwAdZ3/TuwnhIf578hwpl96SxQJQlj+fBzBwgM3hzhvUAxwN1KrxRgD+qywTfSWCgI/8vWoxphAyehzDuaGqE3nK++JUq69SNKsaq7xfP2ub48Ty80Ersm/XDnRcjsrsAA') center / cover; }   /* a 48 px copy of the painting shows at once, and the scene fades in over it. dvh: a phone's browser bar comes and goes */
+.stage { position: absolute; inset: 0; overflow: hidden; background: var(--ground); opacity: 0; transition: opacity .6s ease; touch-action: none; }
+.stage.ready { opacity: 1; }                                 /* the small copy behind it, until the painting is up */
+.stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+/* a viewport-sized slot mapped onto a target's glass by matrix3d each frame; content is clipped to the glass */
+.overlay {
+  position: absolute; inset: 0; transform-origin: 0 0; overflow: hidden; visibility: hidden;
+  background: var(--ground); pointer-events: none;
+  /* no will-change: Chrome must re-raster at each scale so the content is downsampled cleanly, not aliased */
+}
+.overlay[data-mode=reveal] { transition: opacity .25s ease; }
+
+/* The three machines' screens. They are dark out on the meadow and power on when you arrive in the desert; going back out
+   switches them off again. Two shutter bars meet in the middle (the picture opening from a line, and collapsing back to
+   one), with a bright hairline that flashes on the way in and shrinks to a dot on the way out. --on/--off stagger them.
+   Mapped onto the glass by the pane's own matrix, so it keystones with the machine. */
+.crt { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; will-change: transform; }
+.crt i { position: absolute; left: -1px; right: -1px; height: 0; background: #04050a; }
+.crt i.t { top: -1px; } .crt i.b { bottom: -1px; }
+.crt > span { position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; display: block; opacity: 0;
+  background: linear-gradient(90deg, transparent, #eaf6ff 8%, #ffffff 50%, #eaf6ff 92%, transparent); box-shadow: 0 0 10px rgba(220, 240, 255, .9); }
+.crt.dark i { height: 50.1%; }                         /* switched off: the two bars meet, nothing shows */
+.crt.on i { height: 0; animation: crt-open 340ms var(--on) cubic-bezier(.2, .9, .25, 1) backwards; }
+.crt.on > span { animation: crt-flash 460ms var(--on) ease-out backwards; }
+.crt.off i { height: 50.1%; animation: crt-close 260ms var(--off) ease-in backwards; }
+.crt.off > span { animation: crt-collapse 440ms var(--off) ease-in forwards; }
+@keyframes crt-open { from { height: 50.1%; } }
+@keyframes crt-close { from { height: 0; } }
+@keyframes crt-flash {                                  /* a hairline, then gone as the picture takes over */
+  0% { opacity: 0; transform: scaleX(.15); }
+  12% { opacity: 1; transform: scaleX(1); }
+  45% { opacity: .9; }
+  100% { opacity: 0; }
+}
+@keyframes crt-collapse {                               /* bright line, then squeezed to a dot */
+  0% { opacity: 0; transform: scaleX(1); }
+  40% { opacity: 1; transform: scaleX(1); }
+  75% { opacity: 1; transform: scaleX(.35); }
+  100% { opacity: 0; transform: scaleX(.02); }
+}
+.reduced .crt i { animation: none; }
+.reduced .crt > span { display: none; }
+
+.glass {                                                     /* reflection + 1px inner edge; fades "through the glass" */
+  position: absolute; inset: 0; opacity: var(--glass, 1); pointer-events: none;
+  background: linear-gradient(112deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.05) 38%, rgba(255,255,255,0) 58%, rgba(255,255,255,.06) 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);
+}
+
+.hint {   /* a phone and a laptop both cut the bottom of the painting: the hint brings its own ground */
+  position: absolute; left: 50%; bottom: calc(32px + env(safe-area-inset-bottom)); transform: translateX(-50%); pointer-events: none; white-space: nowrap;
+  padding: 11px 18px; border-radius: 999px; background: rgba(5, 6, 12, .72); font: 500 15px/1 var(--display); color: #fff;
+}
+
+/* ---- desert: the text block top-left in the sky, projected with the sky plane ---- */
+.desert-text { position: absolute; left: 0; top: 0; width: min(560px, 38vw); pointer-events: none; color: #fff; will-change: transform, opacity; text-shadow: 0 1px 2px rgba(0,0,0,.45), 0 2px 18px rgba(0,0,0,.35); font: 400 clamp(14px, 1.1vw, 19px)/1.45 var(--display); }
+.desert-text p { margin: .25em 0 0; text-wrap: pretty; }
+.h-name { margin: 0 0 .55em; font: 700 clamp(24px, 2.3vw, 42px)/1.05 var(--display); letter-spacing: -.02em; }
+.h-project { margin: .8em 0 0; font: 600 1.18em/1.2 var(--display); }
+.h-links { display: flex; gap: 1.2em; }
+.h-links a { pointer-events: auto; color: #ffc98a; font-weight: 500; text-underline-offset: .22em; text-decoration-thickness: 1px; }   /* the dunes' lit edge */
+.h-links a:hover { color: #fff; }
+
+/* the screens' light on the bezel and keyboard: a soft additive disc at each glass, breathing ±6%, brighter on hover */
+.glow { position: absolute; left: 0; top: 0; width: 200px; height: 200px; pointer-events: none; mix-blend-mode: screen; will-change: transform, opacity; }
+.glow-in { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(closest-side, var(--g) 0%, transparent 100%); animation: breathe 4.2s ease-in-out infinite; }
+.glow.s1 { --g: rgba(30, 252, 255, .5); } .glow.s2 { --g: rgba(214, 205, 255, .6); } .glow.s3 { --g: rgba(150, 195, 255, .6); }
+@keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: .88; } }
+
+/* a hole in the painting: the world behind the glass, translated with it, never scaled. The box is 160% of the scene, centred;
+   the scene-sized layer inside (.world-vp: the iframes, the character field) follows the glass but never lets its edge into it.
+   Percentages, not vw/vh: a scene nested on a glass is laid out at its slot's size, which can exceed the viewport. */
+.hole-world { position: absolute; left: -30%; top: -30%; width: 160%; height: 160%; overflow: hidden; will-change: transform; }
+.hole-world.unlit { visibility: hidden; transition: visibility 0s 1s; }   /* the machines are off: nothing behind the black glass paints (after the switch-off has played) */
+.hole-world.s2 { background: #f1f0fb; }   /* the demo's own ground, also behind the row that the bar will take */
+.world-vp { position: absolute; left: 18.75%; top: 18.75%; width: 62.5%; height: 62.5%; }
+/* the monitor cover's character field (AsciiField): viewport-sized in the slot, so the clip gives it the glass and its cells stay screen-space */
+.field { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; will-change: opacity, filter; }
+/* the Mic hero fills the 160% box (white beyond the mesh, as above the site's header); its 200vh mesh is mounted 60vh down so the
+   white valley sits at the top of the glass at rest, and MicWorld slides it up 30vh by p=1 (the site's own framing) */
+.mic-hero { position: absolute; inset: -30%; overflow: hidden; background: #fff; }
+.mic-mesh { position: absolute; left: 18.75%; top: 37.5%; width: 62.5%; height: 125%; will-change: transform; }
+.mic-mesh.still * { animation-play-state: paused !important; }
+.mic-pill { text-decoration: none; }
+.mic-word { display: block; }
+.mic-cta { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4; font-size: 4rem; padding: .5rem 2.2rem; opacity: 0; pointer-events: none; transition: opacity .35s ease; }
+.mic-cta.on { opacity: 1; pointer-events: auto; }
+.mic-note { position: absolute; left: 50%; top: calc(50% + 4.6rem); transform: translateX(-50%); z-index: 4; margin: 0; white-space: nowrap; font: 500 17px/1.3 var(--display); color: #fff; text-shadow: 0 1px 14px rgba(24, 32, 140, .45); opacity: 0; transition: opacity .35s ease .12s; }
+.mic-note.on { opacity: 1; pointer-events: auto; }
+.mobile .mic-note { white-space: normal; width: 80vw; text-align: center; top: calc(50% + 4.2rem); }
+.weather { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }   /* the chimney plume and the birds, between the painting and the monitor's slot */
+.scan { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,.16) 0 1px, transparent 1px 3px); }
+
+/* the pane: frosted glass mapped onto the whole glass quad at every p (edge to edge; the slot's clip gives it the CRT corners) */
+.pane { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; will-change: transform, opacity, filter; }
+.pane.s1 { background: #05060f; }   /* opaque: the field draws on it, nothing of the monitor shows before the pass */
+.pane.s2 { background: rgba(240, 238, 255, .66); backdrop-filter: blur(10px) saturate(140%); -webkit-backdrop-filter: blur(10px) saturate(140%); }
+.pane.s3 { background: linear-gradient(to bottom, rgba(10, 14, 40, .35) 0%, rgba(10, 14, 40, .62) 50%, rgba(10, 14, 40, .62) 100%); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }   /* darker behind the paragraph */
+
+/* the cover: one left-aligned editorial grid in the glass's own box (--W: its width, set by Desert.tsx), type in fractions
+   of W: wordmark row, tagline (≤ 2 lines), paragraph (≤ 3 lines), hint pinned bottom-left. Over the pane. */
+.cover {
+  position: absolute; left: 0; top: 0; transform-origin: 0 0; box-sizing: border-box; pointer-events: none;
+  padding: calc(.1 * var(--W));   /* no will-change: the browser must draw the type again at each size, or the full-screen cover is an enlarged thumbnail */
+  display: flex; flex-direction: column;   /* the hint is pushed to the bottom by margin, never pinned over the paragraph */
+}
+.cv-body { display: flex; flex-direction: column; align-items: flex-start; }
+.cv-mark { font: 700 calc(.16 * var(--W))/1 var(--sans); letter-spacing: -.03em; }
+.cv-sub { margin-top: .3em; font: 500 calc(.026 * var(--W))/1 var(--mono); letter-spacing: .28em; }
+.cv-tag { margin-top: .45em; max-width: calc(.78 * var(--W)); font: 600 calc(.062 * var(--W))/1.1 var(--sans); color: #fff; text-wrap: balance; }   /* .6em: 3 paragraph lines + the hint fit the box */
+.cv-text { margin: .55em 0 0; max-width: min(calc(.78 * var(--W)), 34ch); font: 400 calc(.03 * var(--W))/1.45 'Inter', var(--sans); color: #b8c0e0; text-wrap: pretty; }
+.cv-hint { margin-top: auto; padding-top: calc(.04 * var(--W)); max-width: calc(.78 * var(--W)); font: 500 calc(.024 * var(--W))/1.3 var(--mono); letter-spacing: .04em; }   /* bottom of the box, but always ≥ .05W below the paragraph */
+/* monitor: cyan wordmark over the character field */
+.cover.s1 .cv-mark { color: #7ff3ff; }
+.cover.s1 .cv-sub, .cover.s1 .cv-hint { color: #8fdcff; }
+/* demo: the demo's glass tokens — dark ink on the frosted white-lilac pane */
+.cover.s2 .cv-mark, .cover.s2 .cv-tag { color: #1a1a2e; }
+.cover.s2 .cv-sub, .cover.s2 .cv-hint { color: #7b61ff; }
+.cover.s2 .cv-text { color: #3d3d5c; }
+/* mic: the real pill in the wordmark slot (the one centred row), white type with a 1px contact shadow on the darkened pane */
+.cover.s3 .cv-pill { align-self: center; box-sizing: border-box; justify-content: center; width: calc(.34 * var(--W)); font-size: calc(.11 * var(--W)); line-height: 1; padding: .2em 0; pointer-events: auto; }
+.cover.s3 .cv-tag, .cover.s3 .cv-text { color: #f8faff; text-shadow: 0 1px 0 rgba(0, 0, 0, .35); }
+.cover.s3 .cv-tag { font-size: calc(.056 * var(--W)); max-width: calc(.88 * var(--W)); }   /* its tagline is the longest: two lines, so the block still clears the hint */
+.cover.s3 .cv-hint { color: rgba(248, 250, 255, .8); }
+
+/* an opened world: a full-screen in-app iframe; the pill rides above it */
+.site { position: absolute; inset: var(--bar) 0 0; width: 100%; height: calc(100% - var(--bar)); border: 0; display: block; background: var(--ground); z-index: 3; }
+.site.fade { opacity: 0; transition: opacity .5s ease; } .site.fade.live { opacity: 1; }
+.site.loading { background: linear-gradient(rgba(255,196,90,.18), rgba(255,196,90,.18)), #1a0f14; }   /* warm dim while an iframe loads */
+.site.missing { display: grid; place-items: center; font: 500 13px/1 var(--mono); color: rgba(255,255,255,.6); }
+
+/* the focusable stand-in for a screen: keyboard only — the pointer is hit-tested against the projected quad, so it never eats a click */
+.hit { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; will-change: transform; }
+.hit:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+
+/* ---- the site's own controls (src/Chrome.tsx) ---- */
+.links { position: absolute; z-index: 2; top: calc(30px + env(safe-area-inset-top)); right: calc(36px + env(safe-area-inset-right)); display: flex; gap: 28px; font: 600 16px/1 var(--display); color: #fff; text-shadow: 0 1px 10px rgba(0, 20, 50, .55); opacity: 0; transition: opacity .3s ease; }
+.links.on { opacity: 1; }
+.links a, .links button { padding: 8px 0; color: inherit; text-decoration: none; text-shadow: inherit; }
+.links a:hover, .links button:hover { text-decoration: underline; text-underline-offset: .3em; }
+.back { position: absolute; z-index: 2; left: calc(28px + env(safe-area-inset-left)); bottom: calc(28px + env(safe-area-inset-bottom)); padding: 11px 18px; border-radius: 999px; background: rgba(5, 6, 12, .72); font: 500 15px/1 var(--display); opacity: 0; transition: opacity .3s ease, background .2s ease; }
+.back.on { opacity: 1; }
+.back:hover { background: #05060c; }
+.bar { position: absolute; z-index: 5; inset: 0 0 auto; height: var(--bar); box-sizing: border-box; display: flex; align-items: center; gap: 20px; padding: 0 20px; background: var(--ground); font: 500 15px/1 var(--display); opacity: 0; transition: opacity .3s ease; }
+.bar.on { opacity: 1; }
+.bar p { flex: 1; margin: 0; display: flex; gap: .7em; justify-content: center; min-width: 0; white-space: nowrap; }
+.bar b { font-weight: 600; }
+.bar span:not([aria-hidden]) { color: rgba(255, 255, 255, .66); overflow: hidden; text-overflow: ellipsis; }
+.bar a, .bar button { padding: 12px 0; color: #fff; text-decoration: none; white-space: nowrap; }
+.bar a:hover, .bar button:hover { text-decoration: underline; text-underline-offset: .3em; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; border-radius: 4px; }
+.debug { position: fixed; left: 8px; bottom: 8px; z-index: 99; padding: 4px 8px; font: 600 12px/1.4 var(--mono); color: #0f0; background: #000; pointer-events: none; }
+
+/* ---- html.mobile: a coarse pointer in portrait (src/mobile.ts) — the desert is a carousel, one computer centred ---- */
+/* the title above the moon, the projects between the moon and the computer */
+.mobile .desert-text { left: calc(50% - 43vw); width: 86vw; font-size: 15px; }   /* about the viewport's centre: the scene may be laid out wider than the screen */
+.mobile .h-name { margin: 0; padding-top: calc(48px + env(safe-area-inset-top)); font-size: 25px; }
+.mobile .h-list { position: absolute; top: 28vh; }
+.mobile .h-list > :first-child { margin-top: 0; }
+.mobile .h-list span { display: none; }   /* the details stay for the wider screens: the sky here is short */
+.mobile .links { top: calc(14px + env(safe-area-inset-top)); right: 20px; }
+.mobile .back { left: 50%; transform: translateX(-50%); }
+.mobile .bar p span { display: none; }
+/* the carousel chrome: chevrons at a fixed height level with the computers (the crop is by height, so 65% is the screens'
+   row on any portrait phone — they never jump between machines), dots above the pill; all fade with the dive */
+.carousel { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.chev {
+  position: absolute; top: 65%; width: 60px; height: 60px; margin-top: -30px; display: grid; place-items: center; pointer-events: auto;
+  font: 300 52px/1 var(--display); color: rgba(255,255,255,.7); text-shadow: 0 1px 10px rgba(0,0,0,.7); transition: color .3s ease;
+}
+.chev.l { left: calc(50% - 50vw + 2px + env(safe-area-inset-left)); } .chev.r { right: calc(50% - 50vw + 2px + env(safe-area-inset-right)); }
+.chev.off { color: rgba(255,255,255,.16); pointer-events: none; }
+.dots { position: absolute; left: 50%; bottom: calc(74px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 8px; }
+.dots span { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.28); transition: background .3s ease; }
+.dots span.on { background: #fff; }
+/* a glass at rest is ~150 px wide on a phone: the paragraph and hint wait for the dive to enlarge it (.narrow, Desert.tsx) */
+.mobile .cv-text, .mobile .cv-hint { transition: opacity .3s ease; }
+.cover.narrow .cv-text, .cover.narrow .cv-hint { opacity: 0; }
+.mobile .cv-text { font-size: calc(.047 * var(--W)); } .mobile .cv-hint { font-size: calc(.042 * var(--W)); }
+.mobile .cover.narrow .cv-tag { font-size: calc(.08 * var(--W)); }
+
+/* html.reduced: prefers-reduced-motion (src/reduced.ts) — static screens, click-to-enter */
+.reduced .stage, .reduced .back, .reduced .links, .reduced .bar, .reduced .mic-cta, .reduced .mic-note { transition: none; }
+.reduced .glow-in { animation: none; }

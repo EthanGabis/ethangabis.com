@@ -1,0 +1,7 @@
+# not needed for the build
+node_modules
+dist
+docs
+tools
+/*.md
+.oxlintrc.json

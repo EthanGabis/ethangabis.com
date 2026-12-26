@@ -1,0 +1,433 @@
+// The dive: a scroll-scrubbed exponential zoom into a screen in a painting. The painting is a stack of planes, back to front,
+// each with its own zoom exponent and cursor parallax. Pass 1 composites them into a texture; pass 2 straightens the camera
+// (a homography over p straighten.start..end), defocuses by magnification, and adds vignette and grain. A target sits on one
+// plane, and its zoom, straightening and cover all use that plane's exponent.
+import type { DiveConfig, DiveLayer, FrameInfo, LayerKind, Quad } from './config'
+import { configUrls, feather, load } from './images'
+import { adj, area, basisToPoints, clipRect, easeIn, I3, inOutCubic, lerpTable, mul, norm, roundQuad, smooth, warp, type M3 } from './math'
+import { postFrag, sceneFrag, VERT } from './shaders'
+
+const FIT = 1.05 // at p=1 the focus quad overfills the viewport by this much
+const OVERSCAN = 1.015, SMOOTH_T = 0.025, PARALLAX = 0.008, MAX_LAYERS = 8
+// The name's right edge, as an image fraction. layer-mtn's left silhouette at the name's rows sits at x≈.499 (baseline)
+// rising to .535 higher up, so ending just past it clips only the tail of the final 's' — the word meets the mountain
+// instead of being swallowed by it (.60) or reappearing to its right (unbounded). Shrink-only; the subtitle scales with it.
+const NAME_END = 0.527
+const AMP: Partial<Record<LayerKind, number>> = { sky: 0.10, mtn: 0.25, mid: 0.55 } // default cursor parallax amplitude per kind (fraction of the front's)
+const UNIT = { lake: 1, plate: 2, det: 3, name: 4, layer0: 5 } // texture units (0 = the scene FBO)
+
+type Target = { id: string; quad: Quad; coverSize?: [number, number]; layer: number; straighten?: { start: number; end: number }; radius?: number[]; amp: number; pk: number; matrix: string; clip: string; coverMatrix: string; paneMatrix: string; coverSrc: M3; coverRect: number[][]; R: number[][]; Rsrc: M3; slot: [number, number] }
+
+export class DiveEngine {
+  readonly ready: Promise<void>          // every texture up
+  readonly shown: Promise<void>          // the backplate is up: at rest that IS the painting, so the scene can appear now
+  private showed!: () => void
+  private gl: WebGL2RenderingContext
+  private S: Record<string, WebGLUniformLocation | null> & { prog?: WebGLProgram }
+  private P: Record<string, WebGLUniformLocation | null> & { prog?: WebGLProgram }
+  private sceneTex: WebGLTexture; private fbo: WebGLFramebuffer; private texs: WebGLTexture[] = []
+  private L: DiveLayer[]; private exp: number[]; private amp: number[]; private pk: number[]; private plateAt: number
+  private zArr: Float32Array; private panArr: Float32Array
+  private pan = 0; private panTw: { from: number; to: number; t0: number; ms: number } | null = null
+  private nameAt = -1; private nameBand = 1; private band0 = 1; private nameCrop = -1; private nameT = 0
+  private focus: Target; private targets: Target[]
+  private imgAspect = 16 / 9; private plateW = 3840; private texReady = false; private det = false
+  private vw = 1; private vh = 1; private dpr = 1; private scale = 1; private lnZmax = 1; private srcRect: M3 = I3; private over: number; private parallax: number
+  private cov = { dw: 1, dh: 1, ox: 0, oy: 0 }
+  private p = 0; private targetP = 0; private pinned: number | null = null
+  private last = performance.now()
+  private quality = 1; private qAt = 0; private qTries = 0; private gapEma = 16.7; private lastLoop = 0   // adaptive render scale (see adapt())
+  private mipOn = true   // the scene texture's filter currently expects a mip chain
+  private parTarget = [0, 0]; private par = [0, 0]; private parUV = [0, 0]; private zoom = 1; private H: M3 = I3
+  private active = false; private ambient = false; private idle = false; private lastDraw = 0; private raf = 0; private disposed = false
+  private cbs = new Set<(f: FrameInfo) => void>()
+  private reduced: boolean
+  private canvas: HTMLCanvasElement; private cfg: DiveConfig
+
+  constructor(canvas: HTMLCanvasElement, cfg: DiveConfig) {
+    this.canvas = canvas; this.cfg = cfg
+    for (const u of configUrls(cfg)) load(u)   // first thing: the images are on the wire before the shaders compile
+    const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' })
+    if (!gl) throw new Error('WebGL2 is required')
+    this.gl = gl
+    this.reduced = cfg.reducedMotion ?? matchMedia('(prefers-reduced-motion: reduce)').matches
+    this.over = cfg.overscan ?? OVERSCAN; this.parallax = cfg.parallax ?? PARALLAX; this.pan = cfg.pan ?? 0
+    if (cfg.layers.length > MAX_LAYERS) throw new Error(`at most ${MAX_LAYERS} planes`)
+    const L = this.L = cfg.layers, N = L.length
+    this.exp = L.map(l => l.exponent)
+    this.amp = L.map(l => l.amp ?? AMP[l.kind ?? 'plain'] ?? 1)
+    this.pk = L.map(l => l.pan ?? 1)
+    const mid = L.findIndex(l => l.kind === 'mid'); this.plateAt = cfg.plateLayer ?? (mid >= 0 ? mid : N - 1)
+    this.zArr = new Float32Array(N); this.panArr = new Float32Array(N)
+    const nt = cfg.nameTexture
+    if (nt) { this.nameAt = Math.min(nt.behindLayerIndex, N); this.nameBand = this.band0 = nt.baseline + nt.cap * (0.3 + (nt.sub ? nt.sub.gap + nt.sub.cap * 1.5 : 0)) }   // baseline + descender + the subtitle block
+    this.targets = cfg.targets.map(t => { const [w, h] = t.coverSize ?? [1, 1], layer = t.layer ?? N - 1; return { ...t, layer, amp: this.amp[layer], pk: this.pk[layer], matrix: '', clip: 'none', coverMatrix: '', paneMatrix: '', coverSrc: basisToPoints([[0, 0], [w, 0], [w, h], [0, h]]), coverRect: [], R: [], Rsrc: I3, slot: [1, 1] } })
+    this.focus = this.targets.find(t => t.id === cfg.focusTargetId) ?? this.targets[0]
+
+    this.S = this.program(sceneFrag(L, !!cfg.lake, !!cfg.detail), ['uPlate', 'uLake', 'uName', 'uDet', ...L.map((_, i) => `uL${i}`), ...L.flatMap((l, i) => l.ground ? [`uG${i}`] : []), 'uNameA', 'uNameBand', 'uNameAt', 'uRes', 'uDpr', 'uImgAspect', 'uOver', 'uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP', 'uZoom', 'uMag', 'uFocusE', 'uPlateE', 'uFocus', 'uPar', 'uTime', 'uDetRect', 'uDetW', 'uDetScale', 'uBezel', 'uDof', 'uMoon', 'uHorizon'])
+    this.P = this.program(postFrag(cfg.lite ? 8 : 16), ['uScene', 'uRes', 'uDpr', 'uFpx', 'uDof', 'uTime', 'uFade', 'uHinv'])
+    const vbo = gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+
+    this.sceneTex = this.texture(0, true, null)
+    this.fbo = gl.createFramebuffer()!
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.sceneTex, 0)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    for (let u = 1; u < UNIT.layer0 + N; u++) this.texture(u, true)
+    gl.useProgram(this.S.prog!)
+    gl.uniform1i(this.S.uLake, UNIT.lake); gl.uniform1i(this.S.uPlate, UNIT.plate); gl.uniform1i(this.S.uDet, UNIT.det); gl.uniform1i(this.S.uName, UNIT.name)
+    L.forEach((l, i) => { gl.uniform1i(this.S[`uL${i}`], UNIT.layer0 + i); if (l.ground) gl.uniform4f(this.S[`uG${i}`], ...l.ground) })
+    gl.uniform4f(this.S.uDetRect, 0, 0, 1, 1); gl.uniform1f(this.S.uDetScale, 1); gl.uniform1f(this.S.uDetW, 0)
+    gl.uniform1i(this.S.uNameAt, this.nameAt); gl.uniform1f(this.S.uNameBand, this.nameBand)
+    gl.uniform1f(this.S.uOver, this.over)
+    { const bx = this.focus.quad.map(c => c[0]), by = this.focus.quad.map(c => c[1])   // bezel ≈ glass + ~40 px sides/top, ~65 px chin
+      gl.uniform4f(this.S.uBezel, Math.min(...bx) - 0.010, Math.min(...by) - 0.012, Math.max(...bx) + 0.010, Math.max(...by) + 0.030) }
+    gl.uniform1fv(this.S.uPre, L.map(l => l.preScale ?? 1)); gl.uniform1fv(this.S.uAmp, this.amp)
+    const moon = L.find(l => l.moon)?.moon
+    gl.uniform3f(this.S.uMoon, moon?.cx ?? 0, moon?.cy ?? 0, moon?.r ?? 0); gl.uniform1f(this.S.uHorizon, cfg.horizon ?? 1); gl.uniform1f(this.S.uPlateE, this.exp[this.plateAt])
+    gl.useProgram(this.P.prog!); gl.uniform1i(this.P.uScene, 0)
+
+    const NONE = new Uint8Array(4)
+    for (const u of [UNIT.det, UNIT.name, ...L.map((_, i) => UNIT.layer0 + i)]) this.upload(u, NONE, gl.RGBA, 1, 1)
+    this.upload(UNIT.lake, new Uint8Array(1), gl.RED, 1, 1)
+    this.resize()
+    this.shown = new Promise(res => { this.showed = res })
+    this.ready = this.loadAll()
+  }
+
+  /* ---------------------------------------------------------------- GL helpers */
+  private compile(type: number, src: string) {
+    const gl = this.gl, s = gl.createShader(type)!; gl.shaderSource(s, src); gl.compileShader(s)
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || (gl.isContextLost() ? 'WebGL context lost' : 'shader'))
+    return s
+  }
+  private program(frag: string, uniforms: string[]) {
+    const gl = this.gl, p = gl.createProgram()!
+    gl.attachShader(p, this.compile(gl.VERTEX_SHADER, VERT)); gl.attachShader(p, this.compile(gl.FRAGMENT_SHADER, frag))
+    gl.linkProgram(p)
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'link')
+    const U: Record<string, WebGLUniformLocation | null> & { prog?: WebGLProgram } = { prog: p }
+    for (const n of uniforms) U[n] = gl.getUniformLocation(p, n)
+    return U
+  }
+  private texture(unit: number, mip: boolean, aniso = mip && this.gl.getExtension('EXT_texture_filter_anisotropic')) {
+    const gl = this.gl, t = gl.createTexture()!
+    this.texs.push(t)
+    gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    if (mip && aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)))
+    return t
+  }
+  private upload(unit: number, src: TexImageSource | Uint8Array, fmt: number, w = 0, h = 0) {
+    const gl = this.gl
+    gl.activeTexture(gl.TEXTURE0 + unit)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, fmt === gl.RGBA)
+    const ifmt = fmt === gl.RGBA ? gl.RGBA8 : fmt === gl.RGB ? gl.RGB8 : gl.R8
+    if (src instanceof Uint8Array) gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, w, h, 0, fmt, gl.UNSIGNED_BYTE, src)
+    else gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, fmt, gl.UNSIGNED_BYTE, src)
+    gl.generateMipmap(gl.TEXTURE_2D)
+  }
+
+  /* ---------------------------------------------------------------- assets */
+  // A 4K texImage2D is ~30 MB and blocks the main thread, so the uploads are streamed instead of done in one batch:
+  // the backplate first (at rest it is the whole painting, so the scene can already be shown), then the planes, then the
+  // decorations — a frame apart, so the page never freezes. Hidden tabs skip the waiting: no one is watching, and rAF is paused.
+  private breathe() { return document.visibilityState === 'visible' ? new Promise<void>(res => requestAnimationFrame(() => res())) : Promise.resolve() }
+  private async loadAll() {
+    const { cfg, gl } = this
+    const plateP = load(cfg.backplate ?? cfg.layers[0].url)
+    const layersP = this.L.map(l => load(l.url))
+    const lakeP = cfg.lake ? load(cfg.lake) : null
+    const detailP = cfg.detail ? load(cfg.detail.url).catch(() => null) : null
+
+    const plate = await plateP
+    if (this.disposed) return
+    this.imgAspect = plate.naturalWidth / plate.naturalHeight; this.plateW = plate.naturalWidth
+    this.upload(UNIT.plate, plate, gl.RGB)
+    this.texReady = true; this.resize(); this.showed()   // ...the scene is live from here; everything below only sharpens it
+
+    const layers: HTMLImageElement[] = []
+    for (const q of layersP) { await this.breathe(); const img = await q; if (this.disposed) return; layers.push(img); this.upload(UNIT.layer0 + layers.length - 1, img, gl.RGBA); this.wake() }
+    await this.breathe()
+    const [lake, detail] = await Promise.all([lakeP, detailP])
+    if (this.disposed) return
+    if (lake) this.upload(UNIT.lake, feather(lake), gl.RED)
+    if (detail && cfg.detail) {
+      this.upload(UNIT.det, detail, gl.RGBA)
+      gl.useProgram(this.S.prog!); gl.uniform4f(this.S.uDetRect, ...cfg.detail.rect); gl.uniform1f(this.S.uDetScale, cfg.detail.sourceScale)
+      this.det = true
+    }
+    const err = gl.getError(); if (err) console.error('GL error after upload:', err)
+    this.resize(); this.wake()
+  }
+  // hero name at 4K-frame scale (top band only), premultiplied + mipmapped like the planes. The subtitle is drawn into the
+  // SAME canvas, directly below the name and left-aligned to it, so the pair is one texture with one transform: identical
+  // parallax, zoom, DoF blur, fade curve and occlusion by the mountain. Below 16:9 the cover crop eats the image's side
+  // margins, so the block shifts right by the cropped fraction (its first letters never leave the viewport) and shrinks
+  // only enough to keep NAME_KEEP of the name left of the peak — clearing the peak entirely is never the goal.
+  // Portrait (nameTexture.portrait): one word per line at x of the visible width, shrunk so the last line's tail ends inside
+  // the peak's measured silhouette at its own baseline; the subtitle wraps to the sky wedge left of the peak.
+  private nameCropNow() { return Math.max(0, (1 - this.vw / (this.vh * this.imgAspect)) / 2) + (this.panTw?.to ?? this.pan) }   // the visible left edge, image x
+  private relayoutName() { const n = this.cfg.nameTexture; if (n && this.nameCropNow() !== this.nameCrop) { clearTimeout(this.nameT); this.nameT = setTimeout(() => this.renderName(n), this.nameCrop < 0 ? 0 : 150) } } // first render now, re-layouts debounced
+  private async renderName(n: NonNullable<DiveConfig['nameTexture']>) {
+    const crop = this.nameCrop = this.nameCropNow()
+    const [weight, ...fam] = n.font.split(' '); const family = fam.join(' ')
+    const [sw, ...sfam] = (n.sub?.font ?? n.font).split(' '); const sFamily = sfam.join(' ')
+    await Promise.all([document.fonts.load(`${weight} 200px ${family}`), n.sub ? document.fonts.load(`${sw} 200px ${sFamily}`) : null])
+    if (this.disposed) return
+    const P = n.portrait && this.vw < this.vh ? n.portrait : null
+    const c = document.createElement('canvas'); c.width = 3840
+    const x = c.getContext('2d')!, capPx = (P ? P.cap : n.cap) * 2160
+    const font = (px: number) => { x.font = `${weight} ${px}px ${family}`; x.letterSpacing = `${-0.01 * px}px` }
+    font(100)
+    const em = 100 * capPx / x.measureText('H').actualBoundingBoxAscent   // the font size whose cap height is the cap of the frame
+    font(em)
+    const lines = P ? n.text.split(' ') : [n.text], last = lines[lines.length - 1]
+    const x0 = (P ? crop + P.x * this.vw / (this.vh * this.imgAspect) : n.x + crop) * c.width
+    const wedge = (row: number) => (P ? lerpTable(P.peak, row / 2160) : NAME_END) * c.width - x0   // px from x0 to the peak at this row
+    // shrink only, so the tail ends inside the peak: NAME_END hides ~40% of the final letter at the desktop baseline; the
+    // portrait slope is steeper (the letter's top clears it), so 60% there
+    const k = Math.min(1, (wedge(P ? P.baseline * 2160 : 0) + (P ? 0.6 * x.measureText(last.slice(-1)).width : 0)) / x.measureText(last).width)
+    const base = (P ? P.baseline : n.baseline) * 2160, gap = P ? P.lineGap * capPx * k : 0
+    // the subtitle: below the name, same left ink edge; sub.gap is name baseline -> sub cap top, sub.cap is its cap height. On
+    // portrait it word-wraps to the wedge, each line at its own row.
+    let sem = 0, subBase = 0; const sub: string[] = []
+    if (n.sub) {
+      x.letterSpacing = '0px'; x.font = `${sw} 100px ${sFamily}`
+      sem = 100 * capPx * k * n.sub.cap / x.measureText('H').actualBoundingBoxAscent
+      x.font = `${sw} ${sem}px ${sFamily}`; subBase = base + capPx * k * (n.sub.gap + n.sub.cap)
+      let line = ''
+      for (const w of n.sub.text.split(' ')) { const t = line ? `${line} ${w}` : w; if (P && line && x.measureText(t).width > wedge(subBase + sub.length * 1.4 * sem)) { sub.push(line); line = w } else line = t }
+      sub.push(line)
+    }
+    this.nameBand = P ? (subBase + (sub.length - 1) * 1.4 * sem + 0.4 * sem) / 2160 : this.band0
+    c.height = Math.round(2160 * this.nameBand)   // (resets the context state)
+    x.textBaseline = 'alphabetic'; font(em * k); x.fillStyle = n.color
+    // Every line is aligned by its INK edge, not the pen origin: 'E' and 'P' carry different left side bearings, so drawing
+    // both at x0 leaves the subtitle visibly inset. Pull each back by its own bearing.
+    lines.forEach((l, i) => x.fillText(l, x0 + x.measureText(l).actualBoundingBoxLeft, base - (lines.length - 1 - i) * gap))
+    if (n.sub) {
+      x.letterSpacing = '0px'; x.font = `${sw} ${sem}px ${sFamily}`; x.fillStyle = n.sub.color
+      sub.forEach((l, i) => x.fillText(l, x0 + x.measureText(l).actualBoundingBoxLeft, subBase + i * 1.4 * sem))
+    }
+    this.upload(UNIT.name, c, this.gl.RGBA)
+    this.gl.useProgram(this.S.prog!); this.gl.uniform1f(this.S.uNameBand, this.nameBand)
+    this.wake()
+  }
+  private centroid(q: Quad): [number, number] { return q.reduce((a, c) => [a[0] + c[0] / 4, a[1] + c[1] / 4], [0, 0]) as [number, number] }
+
+  /* ---------------------------------------------------------------- layout */
+  // The scene is laid out at its canvas's own box: the viewport for a root scene, the slot's size for one nested on a glass.
+  resize(scale = this.scale) {
+    const { gl, canvas } = this
+    this.scale = scale
+    this.vw = canvas.clientWidth || innerWidth; this.vh = canvas.clientHeight || innerHeight; this.dpr = Math.min(devicePixelRatio || 1, 2) * scale * this.quality
+    canvas.width = Math.round(this.vw * this.dpr); canvas.height = Math.round(this.vh * this.dpr)
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.sceneTex)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, canvas.width, canvas.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); this.mipOn = false   // a fresh buffer has no mips yet
+    const cov = this.cov
+    cov.dh = Math.max(this.vw / this.imgAspect, this.vh) * this.over
+    cov.dw = cov.dh * this.imgAspect
+    cov.ox = (this.vw - cov.dw) / 2; cov.oy = (this.vh - cov.dh) / 2
+    const Q = this.focus.quad
+    const qw = (Q[1][0] - Q[0][0] + Q[2][0] - Q[3][0]) / 2 * cov.dw
+    const qh = (Q[3][1] - Q[0][1] + Q[2][1] - Q[1][1]) / 2 * cov.dh
+    this.lnZmax = Math.log(Math.max(FIT * this.vw / qw, FIT * this.vh / qh)) / this.exp[this.focus.layer]   // the focus fills the viewport on its own plane
+    this.srcRect = basisToPoints([[0, 0], [this.vw, 0], [this.vw, this.vh], [0, this.vh]])
+    const portrait = this.vw < this.vh
+    for (const t of this.targets) {
+      // where the glass straightens to. Portrait: a rect of the glass's OWN aspect covering the viewport (its sides overflow —
+      // you dive into the middle of the screen), so nothing is ever squeezed. Landscape: the viewport itself (the glass aspect
+      // ≈ the viewport's; the mild stretch is the look).
+      const q = t.quad, gw = (q[1][0] - q[0][0] + q[2][0] - q[3][0]) / 2 * cov.dw, gh = (q[3][1] - q[0][1] + q[2][1] - q[1][1]) / 2 * cov.dh
+      const w = portrait ? Math.max(this.vw, this.vh * gw / gh) : this.vw, h = portrait ? w * gh / gw : this.vh, x0 = (this.vw - w) / 2, y0 = (this.vh - h) / 2
+      t.R = [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]]; t.Rsrc = basisToPoints([[0, 0], [w, 0], [w, h], [0, h]])
+      if (t.coverSize) {   // where the cover's type box straightens to: the largest centered rect of its own aspect INSIDE the viewport (readable)
+        const [cw, ch] = t.coverSize, k = Math.min(this.vw / cw, this.vh / ch), cx0 = (this.vw - cw * k) / 2, cy0 = (this.vh - ch * k) / 2
+        t.coverRect = [[cx0, cy0], [cx0 + cw * k, cy0], [cx0 + cw * k, cy0 + ch * k], [cx0, cy0 + ch * k]]
+      }
+    }
+    this.relayoutName()
+    // Setting canvas.width ALWAYS clears the drawing buffer — even to the same value — so a resize must repaint here and
+    // now, not on the next frame: a scene that is not animating (a nested one parked on another's glass) has no next frame,
+    // and would sit black until something else woke it.
+    if (this.texReady) this.frame(performance.now())
+    this.wake()
+  }
+  // image fraction -> viewport px on a plane zoomed by `zoom` about the focus, shifted by the plane's cursor parallax and pan
+  private project(f: number[], zoom: number, parUV: number[], pan = 0) {
+    const { cov } = this, F = this.centroid(this.focus.quad)
+    const fx = cov.ox + F[0] * cov.dw, fy = cov.oy + F[1] * cov.dh
+    return [fx + (cov.ox + f[0] * cov.dw - fx) * zoom - (parUV[0] + pan) * cov.dw, fy + (cov.oy + f[1] * cov.dh - fy) * zoom - parUV[1] * cov.dh]
+  }
+  private projectPts(t: Target, pts: number[][], zoom: number, parUV: number[]) { const z = Math.pow(zoom, this.exp[t.layer]); return pts.map(c => this.project(c, z, [parUV[0] * t.amp, parUV[1] * t.amp], this.pan * t.pk)) }
+  private projectTarget(t: Target, zoom: number, parUV: number[]) { return this.projectPts(t, t.quad, zoom, parUV) }
+  private matrix3d(dst: number[][], src = this.srcRect) {
+    const m = mul(basisToPoints(dst), adj(src)), h = m.map(x => x / m[8])
+    return `matrix3d(${h[0]},${h[3]},0,${h[6]},${h[1]},${h[4]},0,${h[7]},0,0,1,0,${h[2]},${h[5]},0,1)`
+  }
+
+  // where the cover's type sits: on the glass, then on its centred rect as the camera straightens. On a portrait screen the
+  // glass grows past the screen's width, so the type stops growing at its final size: it never swells and shrinks back.
+  private coverQuad(t: Target, quad: number[][], s: number) {
+    const w = (q: number[][]) => Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1])
+    const k = Math.min(1, w(t.coverRect) / w(quad)), cx = quad.reduce((a, q) => a + q[0] / 4, 0), cy = quad.reduce((a, q) => a + q[1] / 4, 0)
+    return quad.map(([x, y], i) => { const qx = cx + (x - cx) * k, qy = cy + (y - cy) * k; return [qx + (t.coverRect[i][0] - qx) * s, qy + (t.coverRect[i][1] - qy) * s] })
+  }
+
+  /* ---------------------------------------------------------------- API */
+  get progress() { return this.p }
+  get size(): [number, number] { return [this.vw, this.vh] }   // the scene's layout box (a root scene: the viewport)
+  get targetId() { return this.focus.id }
+  get renderScale() { return this.quality }
+  get isReady() { return this.texReady }
+  setProgress(target: number) { const t = Math.min(Math.max(target, 0), 1); if (t !== this.targetP) { this.targetP = t; this.wake() } }
+  pin(p: number | null) { this.pinned = p; if (p != null) this.targetP = p; this.wake() }
+  setTarget(id: string) {
+    const t = this.targets.find(t => t.id === id); if (!t || t === this.focus) return
+    this.focus = t; this.resize()
+  }
+  setPointer(x: number, y: number) { this.parTarget[0] = x; this.parTarget[1] = y; if (this.p < 0.9 || this.targetP < 0.9) this.wake() }   // past .9 the parallax has faded out
+  // slide the crop sideways: the frame's centre shows image x = 0.5 + v (on a plane with pan 1). The zoom is about the focus,
+  // so the pan fades with 1/zoom and the dive lands on the target exactly as without it. ms > 0: easeInOutCubic there.
+  setPan(v: number, ms = 0) {
+    if (!ms || this.reduced || Math.abs(v - this.pan) < 1e-6) { this.pan = v; this.panTw = null }
+    else this.panTw = { from: this.pan, to: v, t0: performance.now(), ms }
+    this.relayoutName(); this.wake()
+  }
+  onFrame(cb: (f: FrameInfo) => void) { this.cbs.add(cb); return () => { this.cbs.delete(cb) } }
+  getOverlayMatrix(id: string) { return this.targets.find(t => t.id === id)?.matrix ?? '' }
+  getOverlaySlot(id: string) { return this.targets.find(t => t.id === id)?.slot ?? [this.vw, this.vh] } // map mode: the slot's layout size (the focus straightens onto its R-sized slot, then IS the viewport)
+  getOverlayClip(id: string) { return this.targets.find(t => t.id === id)?.clip ?? 'none' } // reveal mode: the glass as a viewport-px polygon
+  getCoverMatrix(id: string) { return this.targets.find(t => t.id === id)?.coverMatrix ?? '' }  // coverSize box -> the glass (the focus: -> its pillarboxed rect as it straightens)
+  getPaneMatrix(id: string) { return this.targets.find(t => t.id === id)?.paneMatrix ?? '' }    // coverSize box -> the whole glass quad at every p (the focus: -> the viewport); for the frosted pane, which may stretch
+  // image fraction -> viewport px for a plane with this zoom exponent, through the camera-straightening H
+  projectPoint(fx: number, fy: number, exponent = 1) {
+    const i = this.exp.indexOf(exponent), pk = this.pk[i] ?? 1, amp = this.amp[i] ?? 1
+    return warp(this.H, this.project([fx, fy], Math.pow(this.zoom, exponent), [this.parUV[0] * amp, this.parUV[1] * amp], this.pan * pk))
+  }
+  projectQuad(id: string) { const t = this.targets.find(t => t.id === id)!; return this.projectTarget(t, this.zoom, this.parUV).map(q => warp(this.H, q)) }
+  start() { this.active = true; this.last = performance.now(); this.wake() }
+  stop() { this.active = false }
+  // a nested scene is a still picture while its glass is small; the scene around it asks for motion before the arrival
+  setAmbient(on: boolean) { if (on !== this.ambient) { this.ambient = on; this.wake() } }
+  dispose() {   // frees GL objects but keeps the context alive: a remount (HMR) reuses the same canvas
+    this.disposed = true; cancelAnimationFrame(this.raf); this.raf = 0; this.cbs.clear(); clearTimeout(this.nameT)
+    const gl = this.gl
+    for (const t of this.texs) gl.deleteTexture(t)
+    gl.deleteFramebuffer(this.fbo); gl.deleteProgram(this.S.prog!); gl.deleteProgram(this.P.prog!)
+  }
+
+  /* ---------------------------------------------------------------- frame loop */
+  // An inactive engine (embedded, or parked at p=1) renders only until it settles — cursor moves and resizes wake it
+  wake() { this.idle = false; if (!this.raf && !this.disposed) { this.last = performance.now(); this.raf = requestAnimationFrame(this.loop) } }
+  // Adaptive resolution: rAF is paced at the display's rate, so a gap that stays above ~21 ms means we are not keeping up.
+  // Two steps down (0.8, then 0.65 of the device's pixels), no more than one change per 1.5 s so a single hitch never starts an
+  // oscillation. The scene is photographic and grained, so the step down reads as softness, not pixels. A vsynced display never
+  // shows how much room is left, so the way back up is a try: at rest, after 5 s of full frame rate, and at most twice.
+  private adapt(now: number) {
+    const gap = now - this.lastLoop; this.lastLoop = now
+    // a hidden tab's frames are throttled to a crawl: that is the browser resting, not the GPU struggling
+    if (!this.active || gap <= 0 || gap > 200 || document.visibilityState !== 'visible') { this.gapEma = 16.7; this.qAt = now; return }
+    this.gapEma += (Math.min(gap, 34) - this.gapEma) * 0.04   // slow and capped: a page that loads behind a cover blocks a few frames, and that must not soften the painting
+    if (!this.qAt) this.qAt = now
+    if (now - this.qAt < 1500) return
+    const q = this.quality
+    const up = q < 1 && this.idle && this.gapEma < 17.5 && now - this.qAt > 5000 && this.qTries < 2
+    const next = this.gapEma > 21 ? (q === 1 ? 0.8 : 0.65) : up ? (q === 0.65 ? 0.8 : 1) : q
+    if (next !== q) { if (next > q) this.qTries++;  this.quality = next; this.qAt = now; this.gapEma = 16.7; this.resize() }
+  }
+  private loop = (now: number) => {
+    this.raf = 0
+    this.adapt(now)
+    // Nothing moves but the scene's own weather (water, stars): 30 frames a second are enough for that. On a cover (p > .7)
+    // the glass hides nearly all of it, so the picture holds still until the next input.
+    const wait = !this.idle ? 0 : this.p > 0.7 ? Infinity : 30
+    if (now - this.lastDraw >= wait) { this.lastDraw = now; this.idle = true; this.idle = this.frame(now) && this.idle }
+    if (this.active || this.ambient || !this.idle) this.raf = requestAnimationFrame(this.loop)
+  }
+  private frame(now: number): boolean {
+    const dt = Math.min((now - this.last) / 1000, 0.05) || 0.016; this.last = now
+    const { gl, canvas, cfg, cov, vw, vh } = this
+    const target = this.targetP
+    if (this.pinned == null && !this.reduced) { this.p += (target - this.p) * (1 - Math.exp(-dt / SMOOTH_T)); if (Math.abs(target - this.p) < 1e-4) this.p = target }   // lands exactly: s = 1 and fade = 1 are real states
+    const p = this.p = this.pinned ?? (this.reduced ? target : this.p)
+    const lnZ = easeIn(p) * this.lnZmax, zoom = this.zoom = Math.exp(lnZ)
+    if (this.panTw) { const w = this.panTw, t = Math.min((now - w.t0) / w.ms, 1); this.pan = w.from + (w.to - w.from) * inOutCubic(t); if (t >= 1) this.panTw = null }
+
+    const par = this.par, parTarget = this.parTarget
+    par[0] += (parTarget[0] - par[0]) * 0.06; par[1] += (parTarget[1] - par[1]) * 0.06
+    const pk = this.parallax * (1 - smooth(0.3, 0.9, p))
+    const parUV = this.parUV = this.reduced ? [0, 0] : [par[0] * pk, par[1] * pk]
+
+    const dof = this.reduced ? 0 : smooth(0.15, 0.8, p)
+    const fade = smooth(0.93, 1.0, p)
+    const nameA = 1 - smooth(0.45, 0.8, p)
+    const z = (i: number) => Math.pow(zoom, this.exp[i])
+    const time = this.reduced ? 0 : now / 1000
+
+    const st = this.focus.straighten ?? cfg.straighten, s = smooth(st.start, st.end, p)
+    const quad = this.projectTarget(this.focus, zoom, parUV)
+    const rect = [[0, 0], [vw, 0], [vw, vh], [0, vh]], R = this.focus.R
+    const T = quad.map((q, i) => [q[0] + (R[i][0] - q[0]) * s, q[1] + (R[i][1] - q[1]) * s])
+    const H = this.H = s > 0 ? norm(mul(basisToPoints(T), adj(basisToPoints(quad)))) : I3
+    const Hinv = s > 0 ? norm(mul(basisToPoints(quad), adj(basisToPoints(T)))) : I3
+    const F = this.centroid(this.focus.quad), fpx = this.project(F, z(this.focus.layer), [parUV[0] * this.focus.amp, parUV[1] * this.focus.amp], this.pan * this.focus.pk)
+
+    if (this.texReady && fade >= 1) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT) }
+    else if (this.texReady) {
+      const S = this.S, P = this.P
+      gl.useProgram(S.prog!)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo)
+      gl.viewport(0, 0, canvas.width, canvas.height)
+      gl.uniform2f(S.uRes, vw, vh); gl.uniform1f(S.uDpr, this.dpr); gl.uniform1f(S.uImgAspect, this.imgAspect)
+      const mag = cfg.dofMagnification * cov.dw / this.plateW * smooth(0.15, 0.3, p)
+      for (let i = 0; i < this.zArr.length; i++) { this.zArr[i] = z(i); this.panArr[i] = this.pan * (this.pk[i] ?? 1) }
+      gl.uniform1fv(S.uZ, this.zArr); gl.uniform1fv(S.uPanL, this.panArr); gl.uniform1f(S.uZoom, zoom); gl.uniform1f(S.uMag, mag)
+      gl.uniform1f(S.uZp, z(this.plateAt)); gl.uniform1f(S.uAmpP, this.amp[this.plateAt]); gl.uniform1f(S.uPanP, this.pan * this.pk[this.plateAt]); gl.uniform1f(S.uMagP, mag * z(this.plateAt)); gl.uniform1f(S.uFocusE, this.exp[this.focus.layer])
+      gl.uniform2f(S.uFocus, F[0], F[1]); gl.uniform2f(S.uPar, parUV[0], parUV[1])
+      gl.uniform1f(S.uTime, time)
+      gl.uniform1f(S.uDof, dof)
+      gl.uniform1f(S.uDetW, this.det ? smooth(0.35, 0.6, p) : 0); gl.uniform1f(S.uNameA, nameA)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      // The mip chain (a full rebuild over ~7 M px) exists only for the defocus gather, so it is built only while there IS
+      // defocus — and the sampler's filter must follow, or a mip-filtered texture with no mips is INCOMPLETE and samples black.
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.sceneTex)
+      const wantMip = dof > 0.002
+      if (wantMip !== this.mipOn) { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, wantMip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); this.mipOn = wantMip }
+      if (wantMip) gl.generateMipmap(gl.TEXTURE_2D)
+
+      gl.useProgram(P.prog!)
+      gl.viewport(0, 0, canvas.width, canvas.height)
+      gl.uniform2f(P.uRes, vw, vh); gl.uniform1f(P.uDpr, this.dpr); gl.uniform2f(P.uFpx, fpx[0], fpx[1])
+      gl.uniform1f(P.uDof, dof); gl.uniform1f(P.uTime, now / 1000); gl.uniform1f(P.uFade, fade)
+      gl.uniformMatrix3fv(P.uHinv, true, Hinv)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+    }
+
+    for (const t of this.targets) {
+      const focus = t === this.focus, pts = focus ? T : this.projectTarget(t, zoom, parUV).map(q => warp(H, q))
+      // the focus's slot is laid out at R's size and mapped onto the straightening glass; once straight (s = 1) it is the viewport
+      // itself, 1:1 — its content re-lays out to the viewport, which shows the same centre crop, so the handoff is seamless
+      if (focus && s >= 1) { t.matrix = this.matrix3d(rect); t.slot = [vw, vh] }
+      else { t.matrix = this.matrix3d(pts, focus ? t.Rsrc : this.srcRect); t.slot = focus ? [t.R[1][0] - t.R[0][0], t.R[3][1] - t.R[0][1]] : [vw, vh] }
+      if (t.coverSize) { t.coverMatrix = this.matrix3d(focus ? this.coverQuad(t, quad, s) : pts, t.coverSrc); t.paneMatrix = this.matrix3d(pts, t.coverSrc) }
+      if (focus && s >= 1) { t.clip = 'none'; console.assert(pts.every((q, i) => Math.hypot(q[0] - R[i][0], q[1] - R[i][1]) < 0.5), 'focus glass must equal its straightening rect at p=1', pts) }
+      else {
+        const poly = t.radius ? this.projectPts(t, roundQuad(t.quad, t.radius, this.imgAspect, t === this.focus ? 1 - s : 1), zoom, parUV).map(q => warp(H, q)) : pts
+        const c = t === this.focus && !t.radius ? poly : clipRect(poly, vw, vh); t.clip = c.length < 3 ? 'polygon(0 0,0 0,0 0)' : `polygon(${c.map(q => `${q[0]}px ${q[1]}px`).join(',')})`
+      }
+    }
+    const info: FrameInfo = { p, zoom, H, s, targetId: this.focus.id, quad, cover: area(clipRect(T, vw, vh)) / (vw * vh) }
+    for (const cb of this.cbs) cb(info)
+
+    const still = Math.abs(target - p) < 1e-4 && Math.hypot(parTarget[0] - par[0], parTarget[1] - par[1]) < 1e-4 && !this.panTw
+    return still && this.texReady
+  }
+}

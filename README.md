@@ -1,0 +1,54 @@
+# ethangabis.com
+
+My personal site. You scroll into a painting: into the monitor on the desk, into a desert with three old computers, and into one of my projects on each screen.
+
+**[ethangabis.com](https://ethangabis.com)**
+
+![Four steps of the dive: the meadow, the monitor on the desk, the desert, and one of the computers](docs/dive.jpg)
+
+## What is on the screens
+
+- **[Engram](https://github.com/EthanGabis/ethans-engram):** long-term memory for AI agents. One screen opens its monitor, the other a demo with recorded agent runs.
+- **[Mic](https://hebrew-tts.com):** Hebrew text to speech.
+
+## How it works
+
+The site is React and TypeScript, with a small WebGL2 engine written for it. It uses no 3D library for the paintings.
+
+**A flat painting with depth.** Each painting is cut into planes. During a dive, every plane zooms at its own rate: `zoom^e`, where `e` is about 0.3 for the sky and 1 for the target. The ground has one rate per row, so the grass under the desk moves with the desk ([`shaders.ts`](src/dive/shaders.ts)).
+
+**Focus follows depth.** The blur of a plane depends only on its distance from the target. One object is never half sharp.
+
+**The screen becomes the page.** The monitor is painted at an angle. In the second half of a dive, a homography turns it square to the viewer until it is exactly the window. The next scene is already live on it, so there is no cut ([`DiveEngine.ts`](src/dive/DiveEngine.ts), [`math.ts`](src/dive/math.ts)).
+
+**One scroll.** Wheel, touch, keys and clicks all feed one progress value with momentum, and stops where text is readable ([`scroll.ts`](src/scroll.ts)).
+
+**Only what you see draws.** A page can hold six live canvases. Each one stops when something covers it, and a scene at rest draws 30 times a second. The render scale drops when frames are late. Add `?debug` to the address to see the numbers.
+
+With "reduce motion" on, each scroll or click goes straight to the next picture.
+
+## Run it
+
+You need Node 22 or later.
+
+```bash
+npm install
+npm run dev
+```
+
+`npm run build` makes the static site in `dist/`. `npm run lint` checks the code.
+
+## Where things are
+
+| Path | What |
+|---|---|
+| [`src/dive/`](src/dive) | the engine: planes, shaders, camera |
+| [`src/scenes/`](src/scenes) | the meadow and the desert |
+| [`src/worlds/`](src/worlds) | what is behind each computer's screen |
+| [`src/scroll.ts`](src/scroll.ts) | input |
+| `public/demo`, `public/monitor` | copied from the Engram repository by `npm run sync`; change them there |
+| [`tools/painting/`](tools/painting) | the scripts that cleaned the edges of the painting's planes |
+
+## License
+
+You can use the code for noncommercial purposes. The pictures and the text are not free to reuse. [LICENSE.md](LICENSE.md) has the details and the credits.

@@ -1,0 +1,623 @@
+/* The hero background of hebrew-tts.com (Mic). */
+
+/* ========================================
+   Hero Gradient Mesh - Lovable-style W-Shape
+   VIBRANT Blue + Gold with pure white top
+   ======================================== */
+
+.gradient-mesh {
+  /* Living gradient container - blobs provide the colors */
+  /* Spans sections 1-2 (200vh) */
+  position: absolute;
+  width: 200vw;
+  height: 200vh;
+  left: -50vw;
+  top: 0;
+  overflow: visible;  /* Prevent side blob clipping */
+  opacity: 1;
+
+  /* GPU acceleration - transform + opacity, no layout shifts */
+  will-change: opacity, transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+/* Entrance animation - only when explicitly enabled */
+.gradient-mesh.with-entrance {
+  animation: gradientSlideUp 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: 0.2s;
+  opacity: 0;
+}
+
+/* After entrance animation - maintain visibility */
+.gradient-mesh.loaded {
+  opacity: 1;  /* Explicitly maintain visibility after animation */
+}
+
+/* ========================================
+   Living Gradient: Morphing Blob Animations
+   Organic, alive movement using prime-number timings
+   ======================================== */
+
+/* Base blob styles */
+.blob {
+  position: absolute;
+  filter: blur(30px);
+  opacity: 1;
+  border-radius: 50%;  /* Static circle shape */
+  will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+/* Drift animations - gentle floating with asymmetric paths */
+@keyframes blobDrift1 {
+  0%, 100% { transform: translate(0, 0); }
+  33% { transform: translate(18px, -25px); }
+  67% { transform: translate(-12px, 18px); }
+}
+
+@keyframes blobDrift2 {
+  0%, 100% { transform: translate(0, 0); }
+  33% { transform: translate(-20px, 15px); }
+  67% { transform: translate(15px, -20px); }
+}
+
+@keyframes blobDrift3 {
+  0%, 100% { transform: translate(0, 0); }
+  33% { transform: translate(25px, 10px); }
+  67% { transform: translate(-18px, -15px); }
+}
+
+@keyframes blobDrift4 {
+  0%, 100% { transform: translate(0, 0); }
+  33% { transform: translate(-15px, -22px); }
+  67% { transform: translate(22px, 12px); }
+}
+
+@keyframes blobDrift5 {
+  0%, 100% { transform: translate(0, 0); }
+  33% { transform: translate(12px, 20px); }
+  67% { transform: translate(-25px, -8px); }
+}
+
+/* Aurora light ray animations */
+@keyframes auroraMove1 {
+  0%, 100% { transform: translateX(-50%) rotate(-8deg) scale(1.5); }
+  50% { transform: translateX(50%) rotate(8deg) scale(1.5); }
+}
+
+@keyframes auroraMove2 {
+  0%, 100% { transform: translateX(40%) rotate(5deg) scale(1.4); }
+  50% { transform: translateX(-40%) rotate(-5deg) scale(1.4); }
+}
+
+@keyframes auroraPulse {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+
+/* =====================================================
+   ORGANIC U-SHAPE BLOB EFFECT
+   Blobs naturally form a U-shape around the content.
+   Container: 200vw at -50vw. Viewport = 25%-75% of container.
+   SYMMETRICAL: Left mirrors Right positions.
+   ===================================================== */
+
+/* SKY BLUE PAIR - Upper sides, PURE VIBRANT blue */
+.blob-sky-left {
+  background: radial-gradient(ellipse 90% 100% at 100% 50%,
+    rgba(0, 120, 255, 1) 0%,
+    rgba(0, 120, 255, 1) 35%,
+    rgba(20, 150, 255, 0.9) 55%,
+    transparent 80%
+  );
+  width: 60vw;
+  height: 99vh;
+  top: 10vh; /* was 5% of 200vh */
+  left: 20%;
+  animation: blobDrift1 29s ease-in-out infinite;
+}
+
+.blob-sky-right {
+  background: radial-gradient(ellipse 90% 100% at 0% 50%,
+    rgba(0, 120, 255, 1) 0%,
+    rgba(0, 120, 255, 1) 35%,
+    rgba(20, 150, 255, 0.9) 55%,
+    transparent 80%
+  );
+  width: 60vw;
+  height: 99vh;
+  top: 10vh; /* was 5% of 200vh */
+  left: 50.34%;
+  animation: blobDrift3 23s ease-in-out infinite;
+}
+
+/* OCEAN BLUE PAIR - Mid sides, PURE RICH blue */
+.blob-ocean-left {
+  background: radial-gradient(ellipse 85% 100% at 100% 50%,
+    rgba(0, 100, 220, 1) 0%,
+    rgba(0, 100, 220, 1) 40%,
+    rgba(20, 130, 240, 0.9) 60%,
+    transparent 85%
+  );
+  width: 55vw;
+  height: 110vh;
+  top: 30vh; /* was 15% of 200vh */
+  left: 18%;
+  animation: blobDrift2 37s ease-in-out infinite;
+}
+
+.blob-ocean-right {
+  background: radial-gradient(ellipse 85% 100% at 0% 50%,
+    rgba(0, 100, 220, 1) 0%,
+    rgba(0, 100, 220, 1) 40%,
+    rgba(20, 130, 240, 0.9) 60%,
+    transparent 85%
+  );
+  width: 55vw;
+  height: 110vh;
+  top: 30vh; /* was 15% of 200vh */
+  left: 54.11%;
+  animation: blobDrift4 31s ease-in-out infinite;
+}
+
+/* NAVY PAIR - Bottom corners, DARKER navy for solid coverage */
+.blob-navy-left {
+  background: radial-gradient(ellipse at 70% 40%,
+    rgba(8, 35, 90, 1) 0%,
+    rgba(8, 35, 90, 1) 45%,
+    rgba(15, 55, 120, 0.95) 65%,
+    transparent 85%
+  );
+  width: 66vw;
+  height: 82vh;
+  bottom: -36vh; /* was -18% of 200vh */
+  left: 11%;
+  animation: blobDrift5 33s ease-in-out infinite;
+}
+
+.blob-navy-right {
+  background: radial-gradient(ellipse at 30% 40%,
+    rgba(8, 35, 90, 1) 0%,
+    rgba(8, 35, 90, 1) 45%,
+    rgba(15, 55, 120, 0.95) 65%,
+    transparent 85%
+  );
+  width: 66vw;
+  height: 82vh;
+  bottom: -36vh; /* was -18% of 200vh */
+  left: 56.5%;
+  animation: blobDrift2 27s ease-in-out infinite;
+}
+
+/* DEEP NAVY CENTER - Bottom center, MASSIVE for complete coverage */
+.blob-deep-center {
+  background: radial-gradient(ellipse 300% 50% at 50% 100%,
+    rgba(5, 25, 70, 1) 0%,
+    rgba(5, 25, 70, 1) 45%,
+    rgba(10, 40, 100, 1) 60%,
+    rgba(20, 60, 130, 0.95) 75%,
+    transparent 95%
+  );
+  width: 154vw;
+  height: 88vh;
+  bottom: -20vh; /* was -10% of 200vh */
+  left: 5%;
+  animation: blobDrift1 37s ease-in-out infinite;
+}
+
+/* SIDE ACCENT BLOBS - PURE DEEP blue accents on sides */
+.blob-accent-left {
+  background: radial-gradient(ellipse 100% 100% at 100% 50%,
+    rgba(0, 90, 200, 1) 0%,
+    rgba(0, 90, 200, 0.8) 40%,
+    rgba(10, 120, 220, 0.5) 60%,
+    transparent 80%
+  );
+  width: 50vw;
+  height: 70vh;
+  top: 30vh; /* was 15% of 200vh */
+  left: 10%;
+  animation: blobDrift3 31s ease-in-out infinite;
+}
+
+.blob-accent-right {
+  background: radial-gradient(ellipse 100% 100% at 0% 50%,
+    rgba(0, 90, 200, 1) 0%,
+    rgba(0, 90, 200, 0.8) 40%,
+    rgba(10, 120, 220, 0.5) 60%,
+    transparent 80%
+  );
+  width: 50vw;
+  height: 70vh;
+  top: 30vh; /* was 15% of 200vh */
+  left: 65%;
+  animation: blobDrift4 29s ease-in-out infinite;
+}
+
+.blob-accent-bottom-left {
+  background: radial-gradient(ellipse 100% 100% at 80% 20%,
+    rgba(10, 40, 100, 0.95) 0%,
+    rgba(10, 40, 100, 0.7) 40%,
+    rgba(20, 60, 130, 0.4) 60%,
+    transparent 80%
+  );
+  width: 55vw;
+  height: 55vh;
+  bottom: 0; /* was 0% of 200vh */
+  left: 8%;
+  animation: blobDrift5 35s ease-in-out infinite;
+}
+
+/* DEPTH LAYERS - Atmospheric depth effect */
+/* Mist layer - soft foreground haze on sides */
+.blob-mist-left {
+  background: radial-gradient(ellipse 100% 100% at 100% 50%,
+    rgba(140, 190, 255, 0.35) 0%,
+    rgba(140, 190, 255, 0.2) 40%,
+    transparent 70%
+  );
+  width: 45vw;
+  height: 80vh;
+  top: 20vh; /* was 10% of 200vh */
+  left: 12%;
+  animation: blobDrift2 41s ease-in-out infinite;
+}
+
+.blob-mist-right {
+  background: radial-gradient(ellipse 100% 100% at 0% 50%,
+    rgba(140, 190, 255, 0.35) 0%,
+    rgba(140, 190, 255, 0.2) 40%,
+    transparent 70%
+  );
+  width: 45vw;
+  height: 80vh;
+  top: 20vh; /* was 10% of 200vh */
+  left: 65%;
+  animation: blobDrift4 37s ease-in-out infinite;
+}
+
+/* Shadow layer - deep background on sides */
+.blob-shadow-left {
+  background: radial-gradient(ellipse 100% 100% at 100% 50%,
+    rgba(15, 25, 60, 0.9) 0%,
+    rgba(15, 25, 60, 0.6) 40%,
+    transparent 75%
+  );
+  width: 50vw;
+  height: 90vh;
+  top: 10vh; /* was 5% of 200vh */
+  left: 8%;
+  animation: blobDrift1 47s ease-in-out infinite;
+}
+
+.blob-shadow-right {
+  background: radial-gradient(ellipse 100% 100% at 0% 50%,
+    rgba(15, 25, 60, 0.9) 0%,
+    rgba(15, 25, 60, 0.6) 40%,
+    transparent 75%
+  );
+  width: 50vw;
+  height: 90vh;
+  top: 10vh; /* was 5% of 200vh */
+  left: 67%;
+  animation: blobDrift3 43s ease-in-out infinite;
+}
+
+/* Highlight layer - bright cyan accents on bottom */
+.blob-highlight-bottom {
+  background: radial-gradient(ellipse 120% 100% at 50% 100%,
+    rgba(80, 180, 255, 0.4) 0%,
+    rgba(80, 180, 255, 0.2) 40%,
+    transparent 70%
+  );
+  width: 100vw;
+  height: 50vh;
+  bottom: -20vh; /* was -10% of 200vh */
+  left: 25%;
+  animation: blobDrift5 39s ease-in-out infinite;
+}
+
+/* Reduce bright cyan blob on narrower viewports to prevent visible light band */
+@media (max-width: 1300px) {
+  .blob-highlight-bottom {
+    background: radial-gradient(ellipse 120% 100% at 50% 100%,
+      rgba(80, 180, 255, 0.15) 0%,
+      rgba(80, 180, 255, 0.08) 40%,
+      transparent 70%
+    );
+  }
+}
+
+/* BOKEH DEPTH ORBS - Create depth with soft out-of-focus circles */
+/* Large distant orbs - background depth */
+.orb-large-1 {
+  width: 350px;
+  height: 350px;
+  background: radial-gradient(circle, rgba(60, 140, 220, 0.4) 0%, transparent 70%);
+  top: -40%;
+  left: 8%;
+  animation: blobDrift2 45s ease-in-out infinite;
+}
+.orb-large-2 {
+  width: 400px;
+  height: 400px;
+  background: radial-gradient(circle, rgba(40, 100, 180, 0.35) 0%, transparent 70%);
+  top: -30%;
+  left: 70%;
+  animation: blobDrift4 50s ease-in-out infinite;
+}
+.orb-large-3 {
+  width: 300px;
+  height: 300px;
+  background: radial-gradient(circle, rgba(50, 120, 200, 0.38) 0%, transparent 70%);
+  bottom: 90%;
+  left: 40%;
+  animation: blobDrift1 55s ease-in-out infinite;
+}
+
+/* Medium mid orbs - middle ground */
+.orb-medium-1 {
+  width: 120px;
+  height: 120px;
+  background: radial-gradient(circle, rgba(80, 160, 240, 0.55) 0%, transparent 70%);
+  top: -40%;
+  left: 12%;
+  animation: blobDrift3 35s ease-in-out infinite;
+}
+.orb-medium-2 {
+  width: 150px;
+  height: 150px;
+  background: radial-gradient(circle, rgba(70, 150, 230, 0.5) 0%, transparent 70%);
+  top: -35%;
+  left: 72%;
+  animation: blobDrift5 32s ease-in-out infinite;
+}
+.orb-medium-3 {
+  width: 100px;
+  height: 100px;
+  background: radial-gradient(circle, rgba(90, 170, 250, 0.58) 0%, transparent 70%);
+  bottom: 100%;
+  left: 25%;
+  animation: blobDrift2 38s ease-in-out infinite;
+}
+.orb-medium-4 {
+  width: 130px;
+  height: 130px;
+  background: radial-gradient(circle, rgba(60, 140, 220, 0.52) 0%, transparent 70%);
+  bottom: 105%;
+  left: 60%;
+  animation: blobDrift4 40s ease-in-out infinite;
+}
+
+/* Small near orbs - foreground pop */
+.orb-small-1 {
+  width: 50px;
+  height: 50px;
+  background: radial-gradient(circle, rgba(100, 180, 255, 0.7) 0%, transparent 70%);
+  top: -40%;
+  left: 15%;
+  animation: blobDrift1 25s ease-in-out infinite;
+}
+.orb-small-2 {
+  width: 40px;
+  height: 40px;
+  background: radial-gradient(circle, rgba(110, 190, 255, 0.75) 0%, transparent 70%);
+  top: -25%;
+  left: 75%;
+  animation: blobDrift3 22s ease-in-out infinite;
+}
+.orb-small-3 {
+  width: 60px;
+  height: 60px;
+  background: radial-gradient(circle, rgba(90, 170, 250, 0.68) 0%, transparent 70%);
+  bottom: 110%;
+  left: 18%;
+  animation: blobDrift5 28s ease-in-out infinite;
+}
+.orb-small-4 {
+  width: 45px;
+  height: 45px;
+  background: radial-gradient(circle, rgba(120, 200, 255, 0.72) 0%, transparent 70%);
+  bottom: 95%;
+  left: 68%;
+  animation: blobDrift2 24s ease-in-out infinite;
+}
+
+/* MOUNTAIN RIDGE LAYERS - Layered depth effect at bottom */
+/* Far ridge - lightest, highest (back layer) */
+.ridge-far {
+  width: 120%;
+  height: 200px;
+  background: radial-gradient(ellipse 100% 100% at 50% 100%,
+    rgba(60, 120, 200, 0.4) 0%,
+    rgba(60, 120, 200, 0.25) 50%,
+    transparent 80%
+  );
+  bottom: 12%;
+  left: 40%;
+  animation: blobDrift1 45s ease-in-out infinite;
+}
+
+/* Mid ridge - medium blue (middle layer) */
+.ridge-mid {
+  width: 130%;
+  height: 180px;
+  background: radial-gradient(ellipse 100% 100% at 50% 100%,
+    rgba(30, 80, 160, 0.5) 0%,
+    rgba(30, 80, 160, 0.35) 50%,
+    transparent 80%
+  );
+  bottom: 6%;
+  left: 35%;
+  animation: blobDrift3 40s ease-in-out infinite;
+}
+
+/* Near ridge - darkest, lowest (front layer) */
+.ridge-near {
+  width: 140%;
+  height: 160px;
+  background: radial-gradient(ellipse 100% 100% at 50% 100%,
+    rgba(15, 50, 120, 0.6) 0%,
+    rgba(15, 50, 120, 0.4) 50%,
+    transparent 80%
+  );
+  bottom: 0%;
+  left: 30%;
+  animation: blobDrift5 35s ease-in-out infinite;
+}
+
+/* AURORA LIGHT RAYS - Animated sweeping light for premium feel */
+.aurora-rays-1 {
+  position: absolute;
+  inset: -50%;
+  background: linear-gradient(
+    115deg,
+    transparent 0%,
+    transparent 35%,
+    rgba(120, 180, 255, 0.12) 42%,
+    rgba(180, 220, 255, 0.08) 50%,
+    rgba(120, 180, 255, 0.12) 58%,
+    transparent 65%,
+    transparent 100%
+  );
+  animation: auroraMove1 15s ease-in-out infinite, auroraPulse 8s ease-in-out infinite;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+.aurora-rays-2 {
+  position: absolute;
+  inset: -50%;
+  background: linear-gradient(
+    65deg,
+    transparent 0%,
+    transparent 40%,
+    rgba(100, 160, 255, 0.1) 46%,
+    rgba(150, 200, 255, 0.06) 52%,
+    rgba(100, 160, 255, 0.1) 58%,
+    transparent 65%,
+    transparent 100%
+  );
+  animation: auroraMove2 18s ease-in-out infinite;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+/* U-SHAPE GRADIENT FOUNDATION - 200vh layout */
+.gradient-u-shape {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    /* Layer 1: White ellipse at TOP - hero section */
+    radial-gradient(
+      ellipse 85% 30% at 50% -5%,
+      white 0%,
+      white 30%,
+      rgba(255, 255, 255, 0.9) 45%,
+      rgba(255, 255, 255, 0.6) 60%,
+      rgba(255, 255, 255, 0.3) 75%,
+      transparent 100%
+    ),
+    /* Layer 2: Dark ellipse at bottom - section 2 transition */
+    radial-gradient(
+      ellipse 150% 60% at 50% 80%,
+      rgba(0, 0, 0, 0.9) 0%,
+      rgba(0, 0, 0, 0.6) 25%,
+      rgba(0, 0, 0, 0.3) 45%,
+      rgba(0, 0, 0, 0.1) 65%,
+      transparent 100%
+    );
+}
+
+/* Mobile: shrink white ellipse so it doesn't bleed into section 2 */
+@media (max-width: 768px) {
+  .gradient-u-shape {
+    background:
+      radial-gradient(
+        ellipse 85% 20% at 50% -5%,
+        white 0%,
+        white 25%,
+        rgba(255, 255, 255, 0.8) 40%,
+        rgba(255, 255, 255, 0.4) 55%,
+        rgba(255, 255, 255, 0.1) 70%,
+        transparent 100%
+      ),
+      radial-gradient(
+        ellipse 150% 60% at 50% 80%,
+        rgba(0, 0, 0, 0.9) 0%,
+        rgba(0, 0, 0, 0.6) 25%,
+        rgba(0, 0, 0, 0.3) 45%,
+        rgba(0, 0, 0, 0.1) 65%,
+        transparent 100%
+      );
+  }
+}
+
+/* WHITE OVERLAY - TOP ONLY for header purity */
+.gradient-white-valley {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    white 0%,
+    white 5%,
+    rgba(255, 255, 255, 0.9) 8%,
+    rgba(255, 255, 255, 0.5) 12%,
+    transparent 18%
+  );
+}
+
+/* Respect reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  .blob {
+    animation: none !important;
+  }
+}
+
+@keyframes gradientSlideUp {
+  0% {
+    opacity: 0;
+    transform: translateY(15vh);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Respect reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  .gradient-mesh {
+    animation: none;
+    opacity: 1;
+    top: 0;
+  }
+}
+
+/* ---- the Mic pill ---- */
+.mic-pill { display: inline-flex; align-items: center; font-size: 3rem; line-height: 1; padding: .5rem 2rem; border-radius: 9999px; color: #1e40af; cursor: pointer; }
+@media (max-width: 767px) { .mic-pill { font-size: 1.875rem; line-height: 2.25rem; padding: .25rem 1.25rem; } }
+.glass-white-landing {
+  background: linear-gradient(
+    145deg,
+    rgba(200, 220, 245, 0.80) 0%,
+    rgba(190, 215, 240, 0.70) 50%,
+    rgba(195, 218, 242, 0.75) 100%
+  );
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border-top: 1px solid rgba(150, 180, 220, 0.4);
+  border-left: 1px solid rgba(150, 180, 220, 0.25);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+  border-right: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow:
+    0 4px 16px rgba(31, 38, 135, 0.15),
+    inset 0 1px 1px rgba(255, 255, 255, 0.4),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.05);
+}
