@@ -9,6 +9,7 @@ import { MOBILE } from './mobile'
 import { scroll } from './scroll'
 import { PASS } from './worlds/shared'
 
+const LIT = 0.8    // meadow progress: the machines switch on, so they are open when you arrive
 const NEAR = 0.9   // meadow progress: the glass fills the screen, and the page's buttons change over
 type Scene = 'meadow' | 'desert'
 
@@ -28,16 +29,16 @@ export default function App() {
   const sceneRef = useRef(scene); sceneRef.current = scene
   const dsRef = useRef(ds); dsRef.current = ds
   const prevP = useRef(0)
-  const [near, setNear] = useState(false), [lit, setLit] = useState(false)   // lit: you are there, and the machines switch on
+  const [near, setNear] = useState(false), [lit, setLit] = useState(false)   // near: the buttons change over; lit: the machines are on
   const diveOut = useRef(false) // leaving the desert via Esc/crumb: the meadow dives back out; via wheel-up: it stays parked on the glass
 
   // handoff: the meadow has straightened onto the glass -> hand over to the desert at 0. Rising edge only: coming back
   // parks the meadow at p=1, which must not re-trigger.
   useEffect(() => meadow.onFrame(({ p }) => {
     if (p >= 0.995 && prevP.current < 0.995 && sceneRef.current === 'meadow') setScene('desert')
-    // Until you arrive the desert is one still picture that only grows: nothing in it is drawn, laid out or switched on
-    // while the zoom moves. What costs a frame waits for the moment when everything stands still.
-    setNear(p > NEAR); setLit(was => was ? p > NEAR : p >= 0.985)
+    // Until you arrive the desert is one still picture that only grows: its scene is not drawn again and no
+    // page in it is laid out while the zoom moves. Only the machines' shutters open, which costs the compositor nothing.
+    setNear(p > NEAR); setLit(p > LIT)
     prevP.current = p
   }), [meadow.onFrame]) // eslint-disable-line react-hooks/exhaustive-deps
 

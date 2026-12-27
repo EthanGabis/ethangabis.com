@@ -236,6 +236,17 @@ export function Desert({ dive, active, lit, around, mobile, onState }: { dive: D
     else if (parked(p)) scroll.tween(inside ? 1 : 0)
   }
 
+  // A tap or a sideways swipe in the last moment of the zoom already means the desert: the zoom hurries, and it is done on arrival.
+  const reach = useRef<{ tap?: [number, number]; step?: number } | null>(null)
+  useEffect(() => {
+    if (active || !lit) return
+    reach.current = null
+    const onTap = (ev: MouseEvent) => { if (!ev.detail || (ev.target as HTMLElement).closest?.('button, a')) return; reach.current = { tap: [ev.clientX, ev.clientY] }; scroll.hurry() }
+    const onSwipe = (ev: Event) => { const { phase, dx } = (ev as CustomEvent<Slide>).detail; if (phase === 'start') scroll.hurry(); if (phase === 'end' && MOBILE) reach.current = { step: -Math.sign(dx) } }
+    addEventListener('click', onTap); addEventListener('slide', onSwipe)
+    return () => { removeEventListener('click', onTap); removeEventListener('slide', onSwipe) }
+  }, [active, lit])
+
   // hover over a projected screen selects it; a scroll from rest with nothing hovered picks the nearest; a click dives in
   useEffect(() => {
     if (!active) return
@@ -275,11 +286,13 @@ export function Desert({ dive, active, lit, around, mobile, onState }: { dive: D
     }
     // the row is in the hand: one to one with the finger, caught where it is even in mid-glide, softer past either end, and let
     // go at the finger's speed to the computer it was thrown at. One gesture is one computer.
-    let grab: { pan: number; i: number } | null = null
+    let grab: { pan: number; i: number; dx: number } | null = null, begun = false
     const onSlide = (ev: Event) => {
-      const e = dive.engine.current, { phase, dx, v } = (ev as CustomEvent<Slide>).detail; if (!e || !MOBILE) return
-      if (phase === 'start') grab = e.progress < SELECT_BELOW && !st.current.arrived ? { pan: e.panNow, i: IDS.indexOf(st.current.target) } : null
+      const e = dive.engine.current, { phase, dx: raw0, v } = (ev as CustomEvent<Slide>).detail; if (!e || !MOBILE) return
+      if (phase === 'start' || !begun) grab = e.progress < SELECT_BELOW && !st.current.arrived ? { pan: e.panNow, i: IDS.indexOf(st.current.target), dx: raw0 } : null
+      begun = phase !== 'end'
       if (!grab) return
+      const dx = raw0 - grab.dx
       const lo = panTo(IDS[0]), hi = panTo(IDS[IDS.length - 1]), w = e.coverWidth, raw = grab.pan - dx / w, room = innerWidth / w
       const soft = (x: number) => x * room * 0.55 / (room + 0.55 * x)
       const at = REDUCED ? grab.pan : raw < lo ? lo - soft(lo - raw) : raw > hi ? hi + soft(raw - hi) : raw
@@ -290,9 +303,15 @@ export function Desert({ dive, active, lit, around, mobile, onState }: { dive: D
       e.setPan(panTo(IDS[i]), true, raw < lo || raw > hi ? 0 : -v / w)
       if (IDS[i] !== st.current.target) select(IDS[i])
     }
+    const e0 = reach.current; reach.current = null
+    const replay = e0 ? setTimeout(() => {   // after the scene has taken its new size
+      if (e0.step) return step(e0.step)
+      const [clientX, clientY] = e0.tap!, el = document.elementFromPoint(clientX, clientY)
+      const b = el?.closest<HTMLElement>('button, a'); if (b) b.click(); else onClick({ clientX, clientY, detail: 1, target: el ?? document.body } as unknown as MouseEvent)
+    }, 50) : 0
     const onDown = (ev: PointerEvent) => { const h = hit(ev.clientX, ev.clientY); press.current = { id: h.inside ? h.id : null, till: performance.now() + 60 } }
     addEventListener('pointermove', onMove, { passive: true }); addEventListener('pointerdown', onDown, { passive: true }); addEventListener('wheel', onWheel, { passive: true }); addEventListener('click', onClick); addEventListener('slide', onSlide)
-    return () => { removeEventListener('pointermove', onMove); removeEventListener('pointerdown', onDown); removeEventListener('wheel', onWheel); removeEventListener('click', onClick); removeEventListener('slide', onSlide); setHover(null) }
+    return () => { clearTimeout(replay); removeEventListener('pointermove', onMove); removeEventListener('pointerdown', onDown); removeEventListener('wheel', onWheel); removeEventListener('click', onClick); removeEventListener('slide', onSlide); setHover(null) }
   }, [active]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => dive.onFrame(({ p, targetId }: FrameInfo) => {

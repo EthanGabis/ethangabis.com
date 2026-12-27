@@ -38,17 +38,17 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
    one), with a bright hairline that flashes on the way in and shrinks to a dot on the way out. --on/--off stagger them.
    Mapped onto the glass by the pane's own matrix, so it keystones with the machine. */
 .crt { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; will-change: transform; }
-.crt i { position: absolute; left: -1px; right: -1px; height: 0; background: #04050a; }
-.crt i.t { top: -1px; } .crt i.b { bottom: -1px; }
+.crt i { position: absolute; left: -1px; right: -1px; height: 50.6%; transform: scaleY(0); background: #04050a; }
+.crt i.t { top: -1px; transform-origin: 0 0; } .crt i.b { bottom: -1px; transform-origin: 0 100%; }
 .crt > span { position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; display: block; opacity: 0;
   background: linear-gradient(90deg, transparent, #eaf6ff 8%, #ffffff 50%, #eaf6ff 92%, transparent); box-shadow: 0 0 10px rgba(220, 240, 255, .9); }
-.crt.dark i { height: 50.1%; }                         /* switched off: the two bars meet, nothing shows */
-.crt.on i { height: 0; animation: crt-open 340ms var(--on) cubic-bezier(.2, .9, .25, 1) backwards; }
+.crt.dark i { transform: none; }                         /* switched off: the two bars meet, nothing shows */
+.crt.on i { animation: crt-open 340ms var(--on) cubic-bezier(.2, .9, .25, 1) backwards; }
 .crt.on > span { animation: crt-flash 460ms var(--on) ease-out backwards; }
-.crt.off i { height: 50.1%; animation: crt-close 260ms var(--off) ease-in backwards; }
+.crt.off i { transform: none; animation: crt-close 260ms var(--off) ease-in backwards; }
 .crt.off > span { animation: crt-collapse 440ms var(--off) ease-in forwards; }
-@keyframes crt-open { from { height: 50.1%; } }
-@keyframes crt-close { from { height: 0; } }
+@keyframes crt-open { from { transform: none; } }
+@keyframes crt-close { from { transform: scaleY(0); } }
 @keyframes crt-flash {                                  /* a hairline, then gone as the picture takes over */
   0% { opacity: 0; transform: scaleX(.15); }
   12% { opacity: 1; transform: scaleX(1); }

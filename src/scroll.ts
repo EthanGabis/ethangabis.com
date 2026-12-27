@@ -10,6 +10,8 @@ export type Level = 'meadow' | 'desert'
 export const MOTION = {
   travel: 1300,       // px of trackpad or finger travel for a full dive (p 0 → 1)
   spring: 3.8,       // 1/s — the critically damped glide onto a stop (a full dive ≈ 2 s), starting at the hand's speed
+  land: [0.4, 4.5],  // in the last 40% of the way the spring grows this much stiffer: the same speed, without the long slow end
+  hurry: 14,         // 1/s — the end of a glide when someone already taps on what is coming
   notch: 0.35,        // progress per second that one more mouse notch adds to the glide
   vmax: 1.3,         // progress per second, max
   commit: 0.1,       // the share of the way to the next stop after which letting go goes on; before it, it goes back
@@ -19,11 +21,12 @@ export const MOTION = {
   spin: 900,         // ms a stop holds against a mouse wheel that never pauses
   near: 0.06,        // this close to its stop, a glide lets a new gesture carry on past it
   dtMax: 0.05,       // s — a dropped frame must not teleport p
-  click: [1200, 2200] as [number, number], // a click tween's duration, by distance
+  kick: 0.8,         // progress per second a click starts its glide with (less for a short way): it answers at once
   keyStep: 0.25,     // ↓/↑/Space/PageDn
 }
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(Math.max(v, a), b)
+const landing = (left: number) => { const t = clamp(1 - left / MOTION.land[0]); return MOTION.spring + MOTION.land[1] * t * t * (3 - 2 * t) }
 const inOutQuint = (t: number) => t < 0.5 ? 16 * t ** 5 : 1 - (-2 * t + 2) ** 5 / 2
 
 type Dir = -1 | 1
@@ -33,6 +36,7 @@ let level: Level | null = null, locked = false, stops = [0, 1]
 let sink: ((p: number) => void) | null = null, edge: ((dir: Dir) => void) | null = null
 let tw: Tween | null = null, goal: number | null = null   // what moves p when the hand does not: a click's tween, or the glide
 let pending = 0, dir: Dir = 1, lastIn = -1e9, holding = false   // px since the last frame; a finger on the glass
+let fast = false                               // the glide is asked to hurry
 let spent = false, spentAt = 0                 // this gesture has done its step: the rest of it (a trackpad's own momentum) is ignored
 let last = performance.now()
 
@@ -54,8 +58,8 @@ function step(now: number) {
     const t = Math.min((now - tw.t0) / tw.ms, 1)
     p = clamp(tw.from + (tw.to - tw.from) * inOutQuint(t)); vel = (p - was) / dt
     if (t >= 1) { tw = null; vel = 0 }
-  } else if (goal != null) {                   // the exact solution of the spring, so the frame rate does not change it
-    const x = p - goal, k = MOTION.spring, c = vel + k * x, e = Math.exp(-k * dt)
+  } else if (goal != null) {                   // the exact solution of the spring for this frame, so the frame rate hardly changes it
+    const x = p - goal, k = fast ? MOTION.hurry : landing(Math.abs(x)), c = vel + k * x, e = Math.exp(-k * dt)
     p = clamp(goal + (x + c * dt) * e); vel = (vel - k * c * dt) * e
     if (Math.abs(p - goal) < 8e-4 || (x > 0) !== (p > goal)) { p = goal; goal = null; vel = 0; if (mouse && now - lastIn < MOTION.notchGap) spend() }   // a wheel that still turns stops here too
   } else if (pending) {                        // the hand: one to one, up to the next stop
@@ -68,6 +72,7 @@ function step(now: number) {
       if (p === stop) { vel = 0; spend() }
     }
   } else if (!holding && now - lastIn > MOTION.quiet) settle()
+  if (goal == null) fast = false
   if (p !== was) sink?.(p)
 }
 requestAnimationFrame(step)
@@ -82,12 +87,17 @@ export const scroll = {
     if (carry && performance.now() - carryAt < 300) { const d = carry; carry = 0; if (next(p, d) != null) notch(d) }
   },
   lock(on: boolean) { locked = on; if (on) { tw = null; goal = null; vel = pending = 0 } },   // inside a site the iframe owns the wheel
-  // a click-driven dive: ease p to v, longer the further it goes. Input the other way takes over at once.
+  // the last part of a movement, quickly: someone already reaches for what is there
+  hurry() { const to = tw?.to ?? goal; if (to == null || Math.abs(to - p) > 0.25) return; tw = null; goal = to; fast = true },
+  // A click's dive: the same glide as a swipe's. Input the other way takes over at once. With `ms`, a timed one (the measuring scripts).
   tween(v: number, ms?: number) {
     const to = clamp(v), d = Math.abs(to - p)
+    if ((tw?.to ?? goal) === to) return this.hurry()   // already on the way: a second tap must not start it again
+    const v0 = Math.sign(vel) === Math.sign(to - p) ? Math.abs(vel) : 0
     pending = 0; vel = 0; goal = null; tw = null
     if (REDUCED) { p = to; sink?.(p); return }
-    tw = { from: p, to, t0: performance.now(), ms: ms ?? MOTION.click[0] + (MOTION.click[1] - MOTION.click[0]) * d }
+    if (ms) { tw = { from: p, to, t0: performance.now(), ms }; return }
+    goal = to; vel = Math.sign(to - p) * Math.max(v0, MOTION.kick * Math.min(1, d * 2))
   },
 }
 
