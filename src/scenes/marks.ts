@@ -99,50 +99,28 @@ export const plain =
       },
     )
 
-// Engram's monitor: its cyan, which comes apart into the field of characters on its screen
-const CHARS = ' .,:;irs23xftCL5SGAEXPhHM#9&@'
-export const monitor: Mark['paint'] = (x, cap, cx, y) =>
-  cut(
-    x,
-    word(x, 'Engram', cap, cx, y),
-    [
-      ['rgba(91, 43, 214, .55)', cap * 0.5],
-      ['rgba(30, 252, 255, .35)', cap * 0.16],
-    ],
-    (i, w, h) => {
-      i.fillStyle = ramp(i, 0, h, [
-        [0, '#1a2a7a'],
-        [0.55, '#2a1a86'],
-        [1, '#3a1796'],
-      ])
-      i.fillRect(0, 0, w, h)
-      const cw = cap * 0.088,
-        ch = cw * 1.3
-      i.font = `600 ${ch * 1.05}px "JetBrains Mono"`
-      i.textAlign = 'center'
-      i.textBaseline = 'middle'
-      let seed = 7
-      const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-      for (let r = 0; r * ch < h; r++)
-        for (let c = 0; c * cw < w; c++) {
-          const v = 0.35 + 0.3 * Math.sin(c * 0.33 + r * 0.7) + 0.35 * rnd()
-          i.fillStyle = v > 0.82 ? '#ffffff' : v > 0.45 ? '#6ff6ff' : v > 0.25 ? '#c9a6ff' : '#9a72ff'
-          i.fillText(
-            CHARS[Math.max(4, Math.min(CHARS.length - 1, Math.floor(v * CHARS.length)))],
-            (c + 0.5) * cw,
-            (r + 0.5) * ch,
-          )
-        }
-      i.fillStyle = ramp(i, 0, h, [
-        [0, 'rgba(214, 253, 255, 1)'],
-        [0.2, 'rgba(127, 243, 255, 1)'],
-        [0.36, 'rgba(112, 226, 255, .85)'],
-        [0.52, 'rgba(116, 170, 255, .4)'],
-        [0.7, 'rgba(130, 110, 255, .1)'],
-      ])
-      i.fillRect(0, 0, w, h)
-    },
-  )
+// Engram's monitor: the letters are windows into the characters on its screen. The shader draws those (live() in
+// src/dive/shaders.ts), and this gives it only the light: Mark.live in src/dive/config.ts says which colour is what.
+export const monitor: Mark['paint'] = (x, cap, cx, y) => {
+  const { draw } = word(x, 'Engram', cap, cx, y)
+  x.fillStyle = '#000'
+  x.fillRect(0, 0, x.canvas.width, x.canvas.height)
+  x.globalCompositeOperation = 'lighter'
+  x.fillStyle = '#f00'
+  draw(x)
+  // only the shadow of a word that stands outside the canvas
+  const away = x.canvas.width * 2
+  x.shadowOffsetX = away
+  x.translate(-away, 0)
+  for (const [color, blur] of [
+    ['#0f0', cap * 0.05],
+    ['#00f', cap * 0.5],
+  ] as const) {
+    x.shadowColor = color
+    x.shadowBlur = blur
+    draw(x)
+  }
+}
 
 // Engram's demo: the coloured glass of its screen (.pane.demo in index.css), with the screen's fine lines
 export const demo: Mark['paint'] = (x, cap, cx, y) =>

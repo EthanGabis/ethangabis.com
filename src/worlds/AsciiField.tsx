@@ -1,12 +1,12 @@
 import { useEffect, useEffectEvent, useRef } from 'react'
 import { smooth } from '../dive/math'
 import { bindFullScreenTriangle, createProgram, FULL_SCREEN_VERTEX, uniformsOf } from '../gl'
+import { paintGlyphs, RAMP } from '../glyphs'
 import { PASS, type Feed } from './shared'
 
 // The live background of the monitor's cover: a field of characters, purple to cyan. The canvas has the size of the viewport,
 // so a character is as sharp far away as it is up close, and only the part inside the glass is drawn. Two passes: the
 // first one works out how bright each character is, one pixel per character, and the second one draws them from a sheet.
-const RAMP = ' .,:;irs23xftCL5SGAEXPhHM#9&@' // dark to bright
 const CELL = [10, 13] // px
 const SHARP = 4 // the sheet's characters are this much larger
 const INTERVAL = 30 // ms: the field drifts slowly, so 30 frames per second show all of it
@@ -46,20 +46,10 @@ type Box = [number, number, number, number] // left, top, right, bottom, in px
 // one row of characters, drawn again when the font has arrived
 function createSheet(gl: WebGL2RenderingContext) {
   const [width, height] = CELL.map(v => v * SHARP)
-  const canvas = document.createElement('canvas')
-  canvas.width = width * RAMP.length
-  canvas.height = height
   const texture = gl.createTexture()!
   const draw = () => {
-    const x = canvas.getContext('2d')!
-    x.clearRect(0, 0, canvas.width, height)
-    x.fillStyle = '#fff'
-    x.font = `500 ${height * 0.86}px "JetBrains Mono", monospace`
-    x.textAlign = 'center'
-    x.textBaseline = 'middle'
-    for (const [i, character] of [...RAMP].entries()) x.fillText(character, (i + 0.5) * width, height * 0.54)
     gl.bindTexture(gl.TEXTURE_2D, texture)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, paintGlyphs(width, height))
     gl.generateMipmap(gl.TEXTURE_2D)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)

@@ -60,7 +60,7 @@ export const DESERT: DiveConfig = {
   parallax: 0.01,
   lift: 0.054, // room for the text under the computers
   marks: {
-    fonts: ['700 40px "Instrument Sans"', '600 40px "JetBrains Mono"'],
+    fonts: ['700 40px "Instrument Sans"', '500 40px "JetBrains Mono"'],
     words: NAMES,
     stops: PROJECTS.length,
     gap: GAP,

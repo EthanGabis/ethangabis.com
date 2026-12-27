@@ -1,4 +1,5 @@
 // The two passes, as GLSL. sceneFrag() composites the planes; postFrag() straightens the camera, defocuses, and adds vignette and grain.
+import { RAMP } from '../glyphs'
 import type { DiveConfig, DiveLayer } from './config'
 
 const R_MAX = 24,
@@ -32,12 +33,38 @@ vec4 stamps${i}(vec2 uv, vec2 d) {
   return o;
 }`
 }
+// The live name: characters that stream through the letters. Each one is a cell of a grid that stands on the word, so the
+// word carries them when it moves. w: the light that the word's paint gives, at: the place in cells, d: cells per pixel.
+const LIVE = `uniform sampler2D uGlyphs; uniform vec2 uGlyphGrid; uniform float uGlyphBase, uStream;   // uGlyphGrid: columns and rows of characters in one cell of the names' sheet, uGlyphBase: the baseline's row
+vec4 live(vec4 w, vec2 at, vec2 d) {
+  at.y -= uGlyphBase;   // no row is cut at the top or the foot of the letters
+  vec2 cell = floor(at), q = cell * vec2(0.13, 0.19); float t = uStream;
+  float warp = vnoise(q * 0.9 + vec2(-t * 0.25, t * 0.11));
+  float n = vnoise(q + vec2(-t * 0.75, warp * 1.6)) * 0.65 + vnoise(q * 2.3 + vec2(-t * 1.3, 4.0 - warp)) * 0.35;
+  float speed = 5.0 + 9.0 * hash(vec2(cell.y, 3.7)), run = fract((cell.x - t * speed) / 34.0 + hash(vec2(cell.y, 9.1)));   // a light runs along each row
+  float L = clamp(smoothstep(0.2, 0.8, n) * 0.85 + 0.1, 0.0, 1.0), head = pow(run, 14.0);
+  float own = hash(cell + 17.0), turn = floor(t * (0.6 + 1.6 * own) + own * 7.0);   // each cell changes its character at its own pace
+  float glyph = floor(clamp(mix(7.0, 24.0, L) + 9.0 * (hash(cell + turn * 1.7) - 0.5), 5.0, ${RAMP.length - 1}.0) + 0.5);
+  vec2 k = vec2(0.78, 0.84), ic = 0.5 + (fract(at) - 0.5) * k, per = vec2(1.0 / ${RAMP.length}.0, 1.0);
+  float ink = textureGrad(uGlyphs, vec2(glyph + ic.x, ic.y) * per, vec2(d.x * k.x, 0.0) * per, vec2(0.0, d.y * k.y) * per).a;
+  // the letters glow by themselves, from cyan at the top to violet at the foot, and the stream makes them brighter
+  float down = clamp((at.y + 7.0) / 8.0, 0.0, 1.0);
+  vec3 tint = mix(vec3(0.16, 0.86, 1.0), vec3(0.6, 0.32, 1.0), smoothstep(0.05, 0.95, down));
+  vec3 ground = tint * mix(0.22, 0.58, L) + vec3(0.02, 0.0, 0.1);
+  vec3 col = mix(mix(tint, vec3(0.75, 0.95, 1.0), 0.35 + 0.5 * L), vec3(1.0), head);
+  ground += tint * head * 0.35;
+  float rim = 1.0 - smoothstep(0.5, 0.9, w.g);
+  vec3 body = mix(ground, col, ink) + mix(tint, vec3(1.0), 0.35) * rim * 0.8;
+  float glow = w.b * w.b * (1.0 - w.r);
+  return vec4(min(body, 1.0) * w.r + vec3(0.32, 0.3, 0.95) * glow * 0.6, w.r + glow * 0.35);
+}`
 // The composite, generated for the config's planes: each plane is sampled through its own zoom and parallax, and composited
 // over the plate. A plane's defocus depends only on its depth (the distance of its zoom exponent from the target's), or on
 // its magnification where that asks for more, so one object is never half sharp. The radius rides in alpha. A ground plane has an exponent per row, so its texel for a pixel
 // solves uv = lay(rel, zoom^e(uv), e(uv)): a seed at the flat exponent, then three half-step fixed-point iterations.
 export function sceneFrag(L: DiveLayer[], lake: boolean, det: boolean, marks?: DiveConfig['marks']) {
   const M = L.length
+  const liveWord = marks?.words.findIndex(word => word.live) ?? -1
   const layer = (l: DiveLayer, i: number) =>
     [
       `float z${i} = uZ[${i}]; vec2 f${i} = lay(rel, z${i}, uAmp[${i}], uPanL[${i}]);`, // f: frame coords (the effects' space), uv: the plane's texels
@@ -133,6 +160,7 @@ vec3 stars(sampler2D tex, vec2 tuv, vec3 col, vec2 uv, float planePx) {
   return col + mix(vec3(0.9, 0.95, 1.0), vec3(0.72, 0.86, 1.0), min(blm, 1.0)) * (acc * 0.45 + xr * 0.30) * mk * (1.0 - smoothstep(0.08, 0.3, lm));
 }
 ${L.map((l, i) => (l.stamps ? stampsFn(l, i) : '')).join('')}
+${liveWord < 0 ? '' : LIVE}
 #define NAME(i) if (uNameAt == i) { c = c * (1.0 - nm.a) + nm.rgb; r = mix(r, max(uMag * uZ[0], rN), nm.a); }
 
 void main() {
@@ -153,7 +181,7 @@ void main() {
     #define WORD(c, v) textureGrad(uName, (vec2(mod(c, sheet.x), floor((c) / sheet.x)) + (v)) / sheet, vec2(gd.x, 0.0), vec2(0.0, gd.y))
     for (int k = max(int(cell) - 1, 0); k <= min(int(cell) + 1, ${marks.stops - 1}); k++) {   // a name can stand a little into the next cell
       vec2 q = vec2(g.x - float(k), g.y) - uNames[k].yz;
-      if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) { vec4 w = WORD(uNames[k].x, q); nm = w + nm * (1.0 - w.a); }
+      if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) { vec4 w = WORD(uNames[k].x, q);${liveWord < 0 ? '' : ` if (int(uNames[k].x) == ${liveWord}) w = live(w, q * uGlyphGrid, gd * sheet * uGlyphGrid);`} nm = w + nm * (1.0 - w.a); }
     }
     nm *= uNameA;
   }`
@@ -227,6 +255,7 @@ void main() {
 // the uniforms of the two passes
 export const sceneUniforms = (layers: DiveLayer[]) => [
   ...['uPlate', 'uLake', 'uName', 'uDet', 'uDetRect', 'uDetW', 'uDetScale', 'uBezel', 'uMoon', 'uHorizon'],
+  ...['uGlyphs', 'uGlyphGrid', 'uGlyphBase', 'uStream'],
   ...['uNameA', 'uNameBand', 'uNameY', 'uNameAt', 'uNamePan', 'uNameGrid', 'uNameRow', 'uNames'],
   ...['uRes', 'uCov', 'uDpr', 'uImgAspect', 'uTime', 'uDof', 'uHole'],
   ...['uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP'],

@@ -33,6 +33,9 @@ export interface Mark {
   cap: number // the height of its capitals
   sink: number // how far it goes down until the ground hides all of it
   paint: (x: CanvasRenderingContext2D, cap: number, cx: number, y: number) => void // in px
+  // Live: characters stream through the letters. Then the paint gives light and not colour, on black: red is the letters,
+  // green the same a little blurred, and blue the glow around them. At most one word is live.
+  live?: boolean
 }
 
 export interface DiveConfig {

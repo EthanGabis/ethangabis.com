@@ -7,6 +7,7 @@ import { MOBILE } from '../mobile'
 import { AdaptiveScale } from './AdaptiveScale'
 import type { DiveConfig, DiveLayer, FrameInfo, LayerKind, Quad } from './config'
 import { ahead, configUrls, feather, load, picture, repaint, sizeOf, type Picture } from './images'
+import { paintGlyphs } from '../glyphs'
 import { drawNames, drawTitle, stripOf, titleBand } from './lettering'
 import {
   area,
@@ -37,8 +38,10 @@ const PAN_STIFFNESS = 13 // 1/s: the row's glide takes about half a second
 const POINTER_STIFFNESS = 3.7 // 1/s: how fast the parallax follows the cursor
 const NAMES_RISE = 0.15 // how far below its place a name starts, as a fraction of the painting's height
 const HOLE = { px: 28, rounded: 0.08 } // the page covers the glass, so nothing is drawn there. px: the blur's reach, rounded: the share of the glass that its round corners take
+const GLYPH_ROWS = 7 // of characters in the height of a live name's capitals
+const GLYPH_ASPECT = 0.7
 const OFF_SCREEN = 40 // px outside the picture after which a target is put away
-const UNIT = { scene: 0, lake: 1, plate: 2, detail: 3, name: 4, layer0: 5 } // texture units
+const UNIT = { scene: 0, lake: 1, plate: 2, detail: 3, name: 4, glyphs: 5, layer0: 6 } // texture units
 const NOTHING = 'polygon(0 0,0 0,0 0)'
 
 interface Target {
@@ -156,6 +159,7 @@ export class DiveEngine {
   private lastDraw = 0
   private lastFrame = 0
   private clock = 0 // seconds of the scene's own weather
+  private stream = 0
   private hasMips = true // the scene texture's filter expects a mip chain
 
   constructor(canvas: HTMLCanvasElement, config: DiveConfig) {
@@ -235,7 +239,7 @@ export class DiveEngine {
       if (config.wide) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT)
     }
     // empty until their pictures come
-    for (const unit of [UNIT.detail, UNIT.name, ...layers.map((_, i) => UNIT.layer0 + i)])
+    for (const unit of [UNIT.detail, UNIT.name, UNIT.glyphs, ...layers.map((_, i) => UNIT.layer0 + i)])
       this.upload(unit, null, gl.RGBA)
     this.upload(UNIT.lake, null, gl.RED)
     return framebuffer
@@ -276,6 +280,7 @@ export class DiveEngine {
     gl.uniform1i(u.uPlate, UNIT.plate)
     gl.uniform1i(u.uDet, UNIT.detail)
     gl.uniform1i(u.uName, UNIT.name)
+    gl.uniform1i(u.uGlyphs, UNIT.glyphs)
     layers.forEach((layer, i) => {
       gl.uniform1i(u[`uL${i}`], UNIT.layer0 + i)
       if (layer.ground) gl.uniform4f(u[`uG${i}`], ...layer.ground)
@@ -434,6 +439,15 @@ export class DiveEngine {
     gl.uniform4f(u.uNameGrid, marks.words[0].x - span / 2, span, cols, rows)
     gl.uniform2f(u.uNameRow, strip[0], 1 / (strip[1] - strip[0]))
     this.upload(UNIT.name, canvas, gl.RGBA)
+    const live = marks.words.find(word => word.live)
+    if (live) {
+      const height = live.cap / GLYPH_ROWS,
+        width = height * GLYPH_ASPECT
+      const [top, bottom] = strip
+      gl.uniform2f(u.uGlyphGrid, (span * this.imageAspect) / width, (bottom - top) / height)
+      gl.uniform1f(u.uGlyphBase, (live.baseline - top) / height)
+      this.upload(UNIT.glyphs, paintGlyphs(48, 64), gl.RGBA)
+    }
     this.redraw()
   }
   setName(stop: number, cell: number, atOnce = false) {
@@ -725,6 +739,7 @@ export class DiveEngine {
     const dt = clamp((now - this.lastFrame) / 1000, 0, 0.1)
     this.lastFrame = now
     if (this.active) this.clock += dt // the weather of a nested scene stands still
+    this.stream += dt // but a name's characters also move while it comes up
     this.p = this.targetP // src/scroll.ts makes the movement; a second filter here would only delay it
     const panning = this.stepPan(Math.min(dt, 0.05))
     const following = this.stepPointer(Math.min(dt, 0.05))
@@ -858,6 +873,7 @@ export class DiveEngine {
       return [name.cell, dx / (marks.gap * marks.pan), (dy + down) / height]
     })
     gl.uniform1f(u.uNamePan, this.pan * marks.pan)
+    gl.uniform1f(u.uStream, this.reduced ? 0 : this.stream)
     gl.uniform3fv(u.uNames, places)
   }
 

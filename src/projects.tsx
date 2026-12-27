@@ -31,6 +31,7 @@ export interface Computer {
   text: string // the paragraph that appears up close
   logo?: ReactNode // in place of the project's name, up close
   mark?: Mark['paint'] // the project's name in this computer's own style, for when it is chosen
+  liveMark?: boolean // characters stream through that name (Mark.live in src/dive/config.ts)
   light?: boolean // its page is bright, so the buttons on it are light too
   live?: boolean // its page moves behind the frosted pane while it stands in the desert (not on a phone)
   early?: boolean // its page loads as soon as the dive into it begins
@@ -66,6 +67,7 @@ export const PROJECTS: Project[] = [
         id: 'monitor',
         label: 'Monitor',
         mark: monitor,
+        liveMark: true,
         tag: 'A year of memory you can fly through.',
         text: 'The memory of one fictional person. Each week is a sun, its days are planets. Open one and read down to the original record.',
         background: props => <AsciiField {...props} />,
