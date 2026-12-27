@@ -23,7 +23,9 @@ function passEscape(page: Window) {
     if (ev.key === 'Escape') dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
   })
   for (const frame of page.document.querySelectorAll('iframe')) {
-    frame.addEventListener('load', () => passEscape(frame.contentWindow!))
+    frame.addEventListener('load', () => {
+      if (frame.contentDocument) passEscape(frame.contentWindow!) // a sandboxed frame, such as a dashboard, has none for us
+    })
     if (frame.contentDocument?.readyState === 'complete') passEscape(frame.contentWindow!)
   }
 }
