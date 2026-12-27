@@ -80,7 +80,9 @@ export default function App() {
     <div className="root">
       {DEBUG && <Debug meadow={meadow} desert={desert} />}
       <Meadow dive={meadow} on={steady} mobile={mobile} screen={<Desert dive={desert} active={scene === 'desert'} lit={lit} around={meadow} mobile={mobile} onState={setDs} />} />
-      <Links small={near} on={near ? desert.p < 0.1 : meadow.p < 0.1} onProjects={!near ? () => scroll.tween(1) : undefined} />
+      {/* one for each scene: what fades out keeps its own buttons */}
+      <Links on={!near && meadow.p < 0.1} onProjects={() => scroll.tween(1)} />
+      <Links small on={near && desert.p < 0.1} />
       <button className={`back ${near && !ds.arrived ? 'on' : ''}`} inert={scene !== 'desert' || ds.arrived} onClick={back} aria-label="Back"><Left /><span>Back</span></button>
       <ProjectBar project={ds.arrived ? ds.target : null} onBack={back} />
     </div>

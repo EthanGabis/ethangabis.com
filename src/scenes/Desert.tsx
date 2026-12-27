@@ -44,8 +44,8 @@ export const DESERT: DiveConfig = {
   marks: { fonts: ['700 40px "Instrument Sans"', '600 40px "JetBrains Mono"'], words: NAMES, stops: PROJECTS.length, gap: GAP, pan: FAR, follow },
 }
 
-// The covers: one left-aligned grid for every computer (index.css .cover). At rest a title and a sentence; up close the name, the
-// title, the sentence, the paragraph and the way in. A computer brings its colours and its background, never a layout of its own.
+// The covers: one left-aligned grid for every computer (index.css .cover). At rest a title and a sentence; up close also the name, the
+// paragraph and the way in. A computer brings its colours and its background, never a layout of its own.
 // The machines wake together, with a slight ripple left to right, and switch off with the same ripple the other way.
 // `backwards`/`forwards` fills hold each screen in its previous state until its turn.
 const ripple = (stop: number) => Math.min(stop, 4) * 60   // ms: far shorter than the opening itself (340 ms), so it is one event with a ripple
@@ -58,8 +58,9 @@ const SELECT_BELOW = 0.03 // target switches only at rest: zoom is about the foc
 const parked = (p: number) => Math.abs(p - PASS[0]) < 0.02
 const coverOf = (id: string) => document.querySelector(`.cover.${id}`)
 const ZONE = 0.24   // where a stop fills the screen: a tap this near to either edge goes to the next one
-// a glass smaller than this shows only its title and sentence, because the name stands in the sky; the rest comes as the dive enlarges it
-const small = (w: number) => w < Math.max(260, innerWidth * 0.2)
+// How far the words have gone from their layout at rest (0) to the one up close (1). One set of words that moves with the zoom, never two
+// that change places: the title gets smaller, the sentence keeps its lines, and the name and the paragraph come into the room they leave.
+const OPEN = [0.12, 0.66] as const
 const FLICK = 120   // px/s: a finger faster than this goes the way it moves, however short the drag
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi)
@@ -77,9 +78,9 @@ function Screen({ s: { id, c, project, size: [w, h], stop }, dive, onFrame, arri
   useEffect(() => { if (open) return; if (!chosen) return setRipe(false); const t = setTimeout(() => setRipe(true), RIPE_MS); return () => clearTimeout(t) }, [open, chosen])
   const [phase, setPhase] = useState<'dark' | 'on' | 'off'>('dark')
   const seen = useRef(false)
-  useEffect(() => { cov.current!.classList.remove('turned'); if (powered) { seen.current = true; setPhase('on') } else setPhase(seen.current ? 'off' : 'dark') }, [powered])
-  const narrow = useRef(false)
-  useEffect(() => onFrame(({ p, at, box }) => {
+  useEffect(() => { if (powered) { seen.current = true; setPhase('on') } else setPhase(seen.current ? 'off' : 'dark') }, [powered])
+  const near = useRef(-1)
+  useEffect(() => onFrame(({ p, at }) => {
     const e = dive.engine.current!
     const rest = 1 - smooth(0.5, 0.9, p), k = smooth(WORDS[1], PASS[1], p), kw = smooth(...WORDS, p)   // the words go first, then the pane clears: two titles never show at once
     const ws = world.current!.style
@@ -93,8 +94,7 @@ function Screen({ s: { id, c, project, size: [w, h], stop }, dive, onFrame, arri
     cs.filter = ''; cs.opacity = String(1 - kw)
     crt.current!.style.transform = e.getPaneMatrix(id)   // the dark screen sits exactly on the glass, like the pane
     scan.current!.style.opacity = String((1 - k) * (1 - 0.75 * smooth(0.4, 0.8, p)))   // a screen's lines from a distance, a readable page up close
-    const n = small(box[2] - box[0])
-    if (n !== narrow.current) { if (p > 0) cov.current!.classList.add('turned'); narrow.current = n; cov.current!.classList.toggle('narrow', n) }
+    const z = smooth(...OPEN, p); if (z !== near.current) { near.current = z; cs.setProperty('--z', z.toFixed(4)) }
   }), [onFrame]) // eslint-disable-line react-hooks/exhaustive-deps
   const [a, b] = project.colors, look = { width: w, height: h, '--W': `${w}px`, '--H': `${h}px`, '--a': a, '--b': b, '--on': `${ripple(stop)}ms` } as CSSProperties
   return <>
@@ -102,7 +102,7 @@ function Screen({ s: { id, c, project, size: [w, h], stop }, dive, onFrame, arri
     <div ref={pane} className={`pane ${id}`} data-phase={phase} style={look}><i /></div>
     {id === 'monitor' && <AsciiField onFrame={onFrame} on={powered && !covered} />}
     <div ref={cov} className={`cover ${id}`} data-phase={phase} style={look}>
-      <div className="cv-body"><div className="cv-mark">{c.logo ?? project.name}</div><div className="cv-sub">{labelOf(c)}</div><div className="cv-tag">{c.tag}</div><p className="cv-text">{c.text}</p></div>
+      <div className="cv-sub">{labelOf(c)}</div><div className="cv-mark">{c.logo ?? project.name}</div><div className="cv-tag">{c.tag}</div><p className="cv-text">{c.text}</p>
       <div className="cv-hint">{REDUCED ? 'click to enter' : MOBILE ? 'tap to enter' : 'scroll ↓ to enter'}</div>
     </div>
     {/* the machine's screen: dark until you are inside the desert, then it powers on — a hairline snaps open to full height,

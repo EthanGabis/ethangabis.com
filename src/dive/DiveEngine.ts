@@ -370,10 +370,12 @@ export class DiveEngine {
 
   // where the cover's type sits: on the glass, then on its centred rect as the camera straightens. On a portrait screen the
   // glass grows past the screen's width, so the type stops growing at its final size: it never swells and shrinks back.
+  // While it grows, a glass can pass the window's edge; its type stays inside.
   private coverQuad(t: Target, quad: number[][], s: number) {
     const w = (q: number[][]) => Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1])
     const k = Math.min(1, w(t.coverRect) / w(quad)), cx = quad.reduce((a, q) => a + q[0] / 4, 0), cy = quad.reduce((a, q) => a + q[1] / 4, 0)
-    return quad.map(([x, y], i) => { const qx = cx + (x - cx) * k, qy = cy + (y - cy) * k; return [qx + (t.coverRect[i][0] - qx) * s, qy + (t.coverRect[i][1] - qy) * s] })
+    const xs = quad.map(q => cx + (q[0] - cx) * k), l = Math.min(...xs), r = Math.max(...xs), dx = (l < 0 ? -l : r > this.vw ? Math.max(this.vw - r, -l) : 0) * smooth(0, 0.25, this.p)
+    return quad.map(([, y], i) => { const qx = xs[i] + dx, qy = cy + (y - cy) * k; return [qx + (t.coverRect[i][0] - qx) * s, qy + (t.coverRect[i][1] - qy) * s] })
   }
 
   /* ---------------------------------------------------------------- API */
@@ -524,7 +526,7 @@ export class DiveEngine {
       gl.uniform1f(S.uDetW, this.det ? smooth(0.35, 0.6, p) : 0); gl.uniform1f(S.uNameA, nameA); gl.uniform1f(S.uNameY, (1 - this.rise) * RISE)
       if (cfg.marks) {
         const m = cfg.marks, at = new Float32Array(m.stops * 3), deep = (i: number) => Math.max(RISE, m.words[i].sink)
-        this.words.forEach((w, i) => { const [dx, dy] = m.follow(i, this.pan, vw / cov.dw); at.set([w.cell, dx / (m.gap * m.pan), (dy + (1 - w.up) ** 3 * deep(i) + (1 - this.rise) * (deep(i) - RISE)) / (this.strip[1] - this.strip[0])], i * 3) })
+        this.words.forEach((w, i) => { const [dx, dy] = m.follow(i, this.pan, innerWidth / cov.dw); at.set([w.cell, dx / (m.gap * m.pan), (dy + (1 - w.up) ** 3 * deep(i) + (1 - this.rise) * (deep(i) - RISE)) / (this.strip[1] - this.strip[0])], i * 3) })
         gl.uniform1f(S.uNamePan, this.pan * m.pan); gl.uniform3fv(S.uNames, at)
       }
       // A nested scene keeps its last picture, and draws again only the strip of sky in which its names move. That is right only as long
