@@ -34,7 +34,6 @@ export function useDesertInput({ dive, row, active, lit, arrived, enter }: Optio
   const { engine } = dive
   const [hover, setHover] = useState<string | null>(null)
   const press = useRef<{ id: string | null; until: number }>({ id: null, until: 0 })
-  const pointer = useRef([innerWidth / 2, innerHeight / 2])
 
   // the computer at a point of the viewport, or else the nearest one
   const hit = (clientX: number, clientY: number) => {
@@ -56,17 +55,32 @@ export function useDesertInput({ dive, row, active, lit, arrived, enter }: Optio
     return best
   }
 
-  const onMove = useEffectEvent((ev: PointerEvent) => {
-    pointer.current = [ev.clientX, ev.clientY]
+  const lightAt = (x: number, y: number) => {
     if (MOBILE || !engine.current || !row.isAtRest()) return
-    const { id, inside } = hit(ev.clientX, ev.clientY)
+    const { id, inside } = hit(x, y)
     setHover(inside ? id : null)
     if (inside && id !== row.targetNow.current) row.select(id)
+  }
+  const onMove = useEffectEvent((ev: PointerEvent) => lightAt(ev.clientX, ev.clientY))
+  // the cursor can stand on a computer when the desert opens, and has not moved since
+  const pointer = useRef<[number, number] | null>(null)
+  useEffect(
+    () =>
+      listen({
+        pointermove: ev => {
+          pointer.current = [ev.clientX, ev.clientY]
+        },
+      }),
+    [],
+  )
+  const onArrive = useEffectEvent(() => {
+    if (pointer.current) lightAt(...pointer.current)
   })
-  // a scroll from rest goes into the computer that is nearest to the cursor
-  const onWheel = useEffectEvent(() => {
-    if (MOBILE || !engine.current || !row.isAtRest() || hover) return
-    const { id } = hit(pointer.current[0], pointer.current[1])
+  // A scroll from rest goes into the computer under the cursor, or else the nearest one. The event has the place itself. It
+  // comes here after src/scroll.ts has started the movement, and before the first frame of it.
+  const onWheel = useEffectEvent((ev: WheelEvent) => {
+    if (MOBILE || !engine.current || !scroll.moving || scroll.p > 0) return
+    const { id } = hit(ev.clientX, ev.clientY)
     if (id !== row.targetNow.current) row.select(id)
   })
   const onDown = useEffectEvent((ev: PointerEvent) => {
@@ -162,12 +176,12 @@ export function useDesertInput({ dive, row, active, lit, arrived, enter }: Optio
     if (!active) return
     const what = early.current
     early.current = null
-    const timer = what ? setTimeout(() => replay(what), 50) : 0 // after the scene has taken its new size
+    const timer = setTimeout(() => (what ? replay(what) : onArrive()), 50) // after the scene has taken its new size
     const stop = listen({
       keydown: ev => onKey(ev),
       pointermove: ev => onMove(ev),
       pointerdown: ev => onDown(ev),
-      wheel: () => onWheel(),
+      wheel: ev => onWheel(ev),
       click: ev => onClick(ev),
       slide: ev => onSlide(ev),
     })

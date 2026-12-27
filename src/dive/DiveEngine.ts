@@ -608,7 +608,9 @@ export class DiveEngine {
     const t = this.target(id)
     if (!t || t === this.focus) return
     this.focus = t
-    this.resize()
+    this.layoutTargets(this.layoutPainting()) // the same size, so the textures stay as they are
+    this.dirty = true
+    this.wake()
   }
   setPointer(x: number, y: number) {
     this.pointerGoal = [x, y]

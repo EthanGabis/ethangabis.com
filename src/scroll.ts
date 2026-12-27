@@ -1,6 +1,7 @@
 // The one scroll. No native scrolling: wheel, touch, keys and clicks all move a virtual progress 0..1 that exactly one
-// level's sink is bound to at a time (the App re-binds on level changes). Under a finger p follows one to one, with no
-// smoothing, and glides on to the next stop when the finger lets go. A wheel, a key and a click start that glide at once.
+// level's sink is bound to at a time (the App re-binds on level changes). Under a finger p follows one to one. A wheel
+// pulls it on a short spring, because its events are coarse and late. When the hand lets go, p coasts on to the next stop
+// at the speed that the hand gave it. A key and a click start that glide by themselves.
 // One gesture is one step: it never passes a stop, and the momentum a trackpad still sends is ignored. Pushing past either
 // end calls the edge hook.
 import { springStep } from './dive/math'
@@ -10,22 +11,31 @@ export type Level = 'meadow' | 'desert'
 
 // Every number the feel depends on, in one place.
 export const MOTION = {
-  travel: 1300, // px of wheel travel that count as a full dive (p 0 → 1), for the speed of the hand
+  travel: 1000, // px of wheel travel for a full dive (p 0 → 1)
+  follow: 32, // 1/s: the spring between a trackpad and the picture, about 60 ms behind the hand
+  soften: 14, // 1/s: the same for a mouse, whose notch is one large step
+  notch: 60, // px that one notch counts for at least: a slow one sends only 4
+  slow: 8, // px per event: below this the hand drags, and does not swipe
+  sparse: 35, // ms: events further apart than this are notches, and not a stream
+  rest: [40, 50, 70], // ms without an event after which the hand is off: a mouse, a swipe, a slow drag
+  grip: [3, 6], // 1/s: how softly a glide begins, and how much firmer it gets per second
+  brake: 7, // 1/s: how hard a fast hand is slowed down for a stop
   finger: 480, // px of finger travel for a full dive: a thumb's reach, two thirds of a phone's height
   flick: 0.25, // px per ms: a finger that leaves faster than this goes on in its direction, however short its way was
   throw: 1.8, // progress per second, max, that a finger can give the glide
   spring: 3.8, // 1/s — the critically damped glide onto a stop (a full dive ≈ 2 s), starting at the hand's speed
   land: [0.4, 4.5], // in the last 40% of the way the spring grows this much stiffer: the same speed, without the long slow end
   hurry: 14, // 1/s — the end of a glide when someone already taps on what is coming
-  vmax: 1.3, // progress per second, max
+  vmax: 1.7, // progress per second, max
   commit: 0.1, // the share of the way to the next stop after which letting go goes on; before it, it goes back
   tick: 3.9, // px: one wheel event this large is meant (the slowest notch of a mouse is 4)
   touch: 12, // px that smaller events add up to before they are; less is a hand that only rests on the trackpad
   gap: 200, // ms without a wheel event: the next one starts a new gesture
   spin: 900, // ms a stop holds against a wheel that never pauses
+  carry: 500, // ms that a push past the end of a level waits for the next one
   near: 0.06, // this close to its stop, a glide lets a new gesture carry on past it
   dtMax: 0.05, // s — a dropped frame must not teleport p
-  kick: 0.8, // progress per second a glide starts with (less for a short way): it answers at once
+  kick: 0.45, // progress per second a click starts its glide with (less for a short way): it answers at once
 }
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(Math.max(v, a), b)
@@ -52,6 +62,13 @@ let dir: Dir = 1
 let lastIn = -1e9
 let holding = false // a finger is on the glass
 let thrown: Dir | 0 = 0 // the finger left with a flick, this way
+// a wheel's pull
+let pushing = false // it moves p now
+let lead = 0 // how far the hand is in front of the picture
+let leadV = 0 // the speed that this gives the picture
+let sparse = false // its last event stood alone
+let coarse = false // so did the one before it: a mouse's notches
+let grip = Infinity // of the glide
 let spent = false // this gesture has done its step: the rest of it (a trackpad's own momentum) is ignored
 let spentAt = 0
 let hurried = false // the glide is asked to hurry
@@ -60,7 +77,7 @@ let hurried = false // the glide is asked to hurry
 let ahead = 0 // px that a finger moved before there was a scene
 let catching = false // p is on its way to that finger
 let early = 0 // progress asked for before there was a scene
-let carry: Dir | 0 = 0 // a step past the end of a level, for the next one
+let carry: Dir | 0 = 0 // a push past the end of a level, for the next one
 let carryAt = 0
 let last = performance.now()
 
@@ -71,6 +88,12 @@ const spend = () => {
   spentAt = performance.now()
   pending = 0
 }
+const letGo = () => {
+  pushing = false
+  lead = leadV = 0
+}
+// a push that is meant, and not a hand that only rests on the trackpad
+const isClear = () => peak >= MOTION.tick || Math.abs(push) >= MOTION.touch
 // the hand let go between two stops: on to the next one, or back if it hardly moved
 const settle = () => {
   if (stops.some(s => Math.abs(s - p) < 1e-4)) return
@@ -86,24 +109,72 @@ const settle = () => {
   }
 }
 
+// The picture hangs on the hand by a spring. Returns how far it comes in this frame.
+function pull(dt: number) {
+  if (!lead && !leadV) return 0
+  const [left, speed] = springStep(-lead, leadV, coarse ? MOTION.soften : MOTION.follow, dt)
+  const moved = left + lead
+  lead = -left
+  leadV = speed
+  if (Math.abs(lead) < 1e-5 && Math.abs(leadV) < 1e-3) lead = leadV = 0
+  return moved
+}
+// The fingers are off when a swipe's events only get smaller (its momentum), or when no more come. A fast hand also has to
+// let go in time to land softly.
+function isOff(now: number) {
+  const rest = MOTION.rest[coarse ? 0 : peak < MOTION.slow ? 2 : 1]
+  if (now - lastIn > rest || (peak >= MOTION.slow && falls >= 3 && dyPrev < peak * 0.85)) return true
+  const stop = next(p, dir)
+  return stop != null && leadV * dir > Math.abs(stop - p) * MOTION.brake
+}
+// the glide takes over at the speed that the picture has now
+function coast() {
+  const speed = leadV
+  letGo()
+  spend()
+  goal = isClear()
+    ? (next(p, dir) ?? p)
+    : stops.reduce((best, stop) => (Math.abs(stop - p) < Math.abs(best - p) ? stop : best))
+  vel = speed
+  grip = MOTION.grip[0]
+}
+
 // One loop, always running and registered before any engine's, so a frame is drawn with the input that arrived for it.
 function step(now: number) {
   requestAnimationFrame(step)
   const dt = clamp((now - last) / 1000, 0.001, MOTION.dtMax),
     was = p
   last = now
+  const pulled = pull(dt)
   if (goal != null) {
+    // more push during a glide adds to it, but never carries it over its stop
+    p += clamp(pulled, -Math.abs(goal - p) / 2, Math.abs(goal - p) / 2)
     // the exact solution of the spring for this frame, so the frame rate hardly changes it
     const x = p - goal,
-      stiffness = hurried ? MOTION.hurry : landing(Math.abs(x))
-    const [left, speed] = springStep(x, vel, stiffness, dt)
+      firm = landing(Math.abs(x))
+    grip = Math.min(firm, grip + MOTION.grip[1] * dt)
+    // at least as stiff as the speed needs: it can then only slow down towards the stop, and not hit it
+    const need = vel * x < 0 ? Math.abs(vel / x) : 0
+    const [left, speed] = springStep(x, vel, hurried ? MOTION.hurry : Math.max(grip, need), dt)
     p = clamp(goal + left)
     vel = speed
     if (Math.abs(p - goal) < 8e-4 || x > 0 !== p > goal) {
       p = goal
       goal = null
       vel = 0
-      if (now - lastIn < MOTION.gap) spend() // a wheel that still turns stops here too
+      letGo()
+      if (carry && now - carryAt < MOTION.carry) edge?.(carry)
+      else if (now - lastIn < MOTION.gap) spend() // a wheel that still turns stops here too
+    }
+  } else if (pushing) {
+    const stop = next(p, pulled > 0 ? 1 : -1)
+    if (pulled && (stop == null || (stop - p - pulled) * pulled <= 0)) {
+      p = stop ?? p
+      letGo()
+      spend()
+    } else {
+      p += pulled
+      if (isOff(now)) coast()
     }
   } else if (pending) {
     // the finger holds the picture: one to one, up to the next stop
@@ -134,6 +205,9 @@ export const scroll = {
   get p() {
     return p
   },
+  get moving() {
+    return pushing || goal != null
+  },
   get level() {
     return level
   },
@@ -144,6 +218,8 @@ export const scroll = {
       goal = null
       vel = 0
       pending = 0
+      letGo()
+      if (spent) spend() // the push that led here ends here
     }
     level = l
     stops = stopsAt
@@ -163,10 +239,10 @@ export const scroll = {
       early = 0
       this.tween(to)
     }
-    if (carry && performance.now() - carryAt < 300) {
+    if (carry && performance.now() - carryAt < MOTION.carry) {
       const d = carry
       carry = 0
-      if (next(p, d) != null) go(d)
+      if (next(p, d) != null) grab(d, push)
     }
   },
   // on an open project the page has the wheel
@@ -175,6 +251,7 @@ export const scroll = {
     if (on) {
       goal = null
       vel = pending = 0
+      letGo()
     }
   },
   // A page that opened under the wheel: is this event still the push that opened it?
@@ -196,6 +273,7 @@ export const scroll = {
     if (goal === to) return this.hurry() // already on the way: a second tap must not start it again
     pending = 0
     if (REDUCED) {
+      letGo()
       goal = null
       vel = 0
       p = to
@@ -204,6 +282,8 @@ export const scroll = {
     }
     const way = Math.sign(to - p),
       speed = Math.sign(vel) === way ? Math.abs(vel) : 0
+    letGo()
+    grip = MOTION.grip[0]
     goal = to
     vel = way * Math.max(speed, MOTION.kick * Math.min(1, Math.abs(to - p) * 2))
   },
@@ -237,6 +317,8 @@ let peak = 0 // its largest event
 let low = 0 // the smallest one since then: momentum only ever shrinks
 let calm = 0 // the same for px per 8 ms: after a late frame the browser gives many events as one large one
 let madeAt = 0 // when the hand made it, which is not when it arrived
+let dyPrev = 0
+let falls = 0 // events in a row that are smaller than the one before
 let rises = 0 // events in a row that are larger than momentum could be
 
 // A sideways wheel moves the row of computers: one gesture is one step, as everywhere. It goes out as the finger's `slide` does.
@@ -270,14 +352,14 @@ function rowWheel(e: WheelEvent) {
   }
   return true
 }
-// Feels one wheel event: is it a new push, or still the last one? Returns how fast the hand is, in progress per second.
+// Feels one wheel event: is it a new push, or still the last one?
 function feel(e: WheelEvent) {
   const now = performance.now(),
-    gap = now - lastIn,
     px = e.deltaY * unit(e),
     dy = Math.abs(px),
     at = (e.view ?? window).performance.timeOrigin + e.timeStamp, // a page in a frame has its own clock
-    pace = dy / clamp((at - madeAt) / 8, 1, MOTION.gap / 8),
+    gap = at - madeAt, // not between the arrivals: a page that stops for a moment is not a hand that does
+    pace = dy / clamp(gap / 8, 1, MOTION.gap / 8),
     grew = (times: number, more: number) => dy > low * times + more && pace > calm * times + more,
     d: Dir = px > 0 ? 1 : -1
   lastIn = now
@@ -291,6 +373,8 @@ function feel(e: WheelEvent) {
     push = peak = 0
     way = d
   }
+  falls = dy < dyPrev ? falls + 1 : dy > dyPrev ? 0 : falls
+  dyPrev = dy
   if (dy >= peak) {
     peak = low = dy
     calm = pace
@@ -298,7 +382,6 @@ function feel(e: WheelEvent) {
   low = Math.min(low, dy)
   calm = Math.min(calm, pace)
   push += px
-  return dy / Math.max(gap, 8) / (MOTION.travel / 1000)
 }
 addEventListener(
   'wheel',
@@ -309,60 +392,85 @@ addEventListener(
     const px = e.deltaY * unit(e),
       dy = Math.abs(px)
     if (!dy) return
-    const speed = feel(e),
-      d: Dir = px > 0 ? 1 : -1
+    const before = madeAt,
+      alone = sparse
+    feel(e)
+    sparse = madeAt - before > MOTION.sparse
     if (!sink && px > 0) early = 1
     if (locked || !sink) return
-    if (spent) {
-      if (dy === peak && goal != null && Math.sign(goal - p) === d) faster(speed) // the same hand, still speeding up
-      return
+    const d: Dir = px > 0 ? 1 : -1
+    // what is left of a spent push is momentum, but a hand that still pushes as hard makes the glide faster
+    if (spent && (goal == null || dy < peak * 0.9)) return
+    if (REDUCED) {
+      if (!isClear()) return
+      spend()
+      return go(d)
     }
-    if (dy < MOTION.tick && Math.abs(push) < MOTION.touch) return
-    go(d, speed)
-    spend()
+    // one late event in a stream is not a mouse
+    coarse = sparse && (alone || madeAt - before > MOTION.gap) && dy >= MOTION.tick
+    const way = coarse ? d * Math.max(dy, MOTION.notch) : px
+    if (goal != null) {
+      if (spent && !coarse && peak < MOTION.slow) {
+        // a slow hand only paused, and the picture comes back to it
+        spent = false
+      } else if (Math.sign(goal - p) === d) {
+        if (spent || Math.abs(goal - p) > MOTION.near) return add(way)
+        // nearly there, and a new push: on to the stop after it
+        if (!isClear()) return
+        const beyond = next(goal, d)
+        if (beyond == null) {
+          keep(d)
+          return scroll.hurry()
+        }
+        goal = beyond
+        grip = MOTION.grip[0]
+        return spend()
+      } else if (!isClear()) return
+      // the hand takes the picture out of its glide, at the speed it has
+      leadV = vel
+      lead = 0
+      goal = null
+      vel = 0
+    }
+    if (!pushing && next(p, d) == null) {
+      if (isClear()) leave(d)
+    } else grab(d, way)
   },
   { passive: false },
 )
 
-// the glide takes the speed of the hand, as far as it can still land softly
-function faster(speed: number) {
-  if (goal == null) return
-  const left = goal - p,
-    most = Math.min(MOTION.vmax, landing(Math.abs(left)) * Math.abs(left))
-  vel = Math.sign(left) * Math.max(Math.abs(vel), Math.min(speed, most))
+// the hand is this much further on; a hand that is too fast slips
+function add(px: number) {
+  const most = (2 * MOTION.vmax) / (coarse ? MOTION.soften : MOTION.follow)
+  lead = clamp(lead + px / MOTION.travel, -most, most)
+}
+function grab(d: Dir, px: number) {
+  if (!pushing || isClear()) dir = d
+  pushing = true
+  pending = 0
+  add(px)
+}
+// The push goes on in the next level, which binds a moment later: `carry` keeps it until then.
+function leave(d: Dir) {
+  letGo()
+  goal = null
+  vel = 0
+  keep(d)
+  edge?.(d)
+}
+function keep(d: Dir) {
+  carry = d
+  carryAt = performance.now()
 }
 
-// One step, at once. A second one on the way only makes it faster. At the end of a level the step belongs to the next
-// level, which binds a moment later: `carry` keeps it until then.
-function go(d: Dir, speed = 0) {
-  if (goal != null && Math.sign(goal - p) === d) {
-    if (Math.abs(goal - p) > MOTION.near) {
-      faster(Math.max(speed, MOTION.vmax))
-      return scroll.hurry()
-    }
-    p = goal
-    sink?.(p)
-  }
+// one step without a hand: a key
+function go(d: Dir) {
+  const stop = next(goal ?? p, d)
+  if (goal != null && Math.sign(goal - p) === d && Math.abs(goal - p) > MOTION.near) return scroll.hurry()
   dir = d
-  pending = 0
-  const stop = next(p, d)
-  if (stop == null) {
-    goal = null
-    vel = 0
-    carry = d
-    carryAt = performance.now()
-    edge?.(d)
-    return
-  }
-  if (REDUCED) {
-    goal = null
-    p = stop
-    sink?.(p)
-    return
-  }
-  if (Math.sign(vel) !== d) vel = 0
-  goal = stop
-  faster(Math.max(speed, MOTION.kick * Math.min(1, Math.abs(goal - p) * 2)))
+  push = d * MOTION.touch
+  if (stop == null) leave(d)
+  else scroll.tween(stop)
 }
 
 // touch: a drag, then the glide at the finger's own speed. The axis is locked by the first 8 px: a vertical drag is the
@@ -391,6 +499,7 @@ addEventListener(
     sy = ty = t.clientY
     axis = null
     holding = true
+    letGo()
     spent = false
     thrown = 0
     trail = [[e.timeStamp, sy]]

@@ -66,20 +66,53 @@ it.each(Object.entries(gestures))('%s is one step, and never turns back', (_, ge
   expect(p).toBe(0.82)
   expect(seen).toEqual(seen.toSorted((a, b) => a - b))
 })
-it('a wheel is as quick as a click', () => {
-  scroll.tween(0.82)
-  wait(200)
-  const click = p
-  scroll.bind(
-    'meadow',
-    0,
-    v => (p = v),
-    () => {},
-    [0, 0.82, 1],
-  )
-  wheel(120)
-  wait(200 - FRAME)
-  expect(p).toBeGreaterThanOrEqual(click)
+it('follows a slow hand, twice as far for twice the way', () => {
+  const after = (events: number) => {
+    scroll.bind(
+      'meadow',
+      0,
+      v => (p = v),
+      () => {},
+    )
+    play([Array<number>(events).fill(5), 8])
+    const there = p
+    wait(4000)
+    scroll.bind(
+      'desert',
+      0,
+      v => (p = v),
+      () => {},
+    )
+    return there
+  }
+  const once = after(50),
+    twice = after(100)
+  expect(once).toBeGreaterThan(0.17)
+  expect(once).toBeLessThan(0.28)
+  expect(twice / once).toBeCloseTo(2, 0)
+})
+it('keeps its speed when the hand lets go, and never jumps', () => {
+  for (const gesture of Object.values(gestures)) {
+    const seen = [0]
+    scroll.bind(
+      'meadow',
+      0,
+      v => seen.push((p = v)),
+      () => {},
+    )
+    play(gesture)
+    wait(4000)
+    const speeds = seen.slice(1).map((v, i) => (v - seen[i]) / (FRAME / 1000))
+    const jumps = speeds.slice(1).map((v, i) => Math.abs(v - speeds[i]))
+    expect(Math.max(...jumps)).toBeLessThan(0.8)
+    expect(p).toBe(1)
+    scroll.bind(
+      'desert',
+      0,
+      v => (p = v),
+      () => {},
+    )
+  }
 })
 it('a push the other way turns the glide around', () => {
   play(gestures['a light swipe'])
@@ -155,7 +188,7 @@ it('does not move while a page has the wheel', () => {
 it('knows the end of the push that opened a page from a new one', () => {
   scroll.tween(0.82)
   wait(3000)
-  flick.forEach(wheel)
+  ;[...flick, 43, 42, 41].forEach(wheel)
   const old = (deltaY: number) => {
     wait(FRAME)
     return scroll.isOldPush(wheelEvent(deltaY))
@@ -174,4 +207,18 @@ it('late frames, which give many events as one, do not look like a new push', ()
   }
   wait(3000)
   expect(p).toBe(0.82)
+})
+it('two swipes in a row reach the next level', () => {
+  scroll.bind(
+    'meadow',
+    0,
+    v => (p = v),
+    direction => edges.push(direction),
+  )
+  play([[2, 6, 14, 24, 32, 36, 33, 30, 27, 24, 20, 16, 12, 9, 6, 4, 3, 2, 1], 8])
+  while (p < 0.95) wait(FRAME)
+  play([[3, 9, 18, 22, 20, 17, 14], 8])
+  wait(450)
+  expect(p).toBe(1)
+  expect(edges).toContain(1)
 })
