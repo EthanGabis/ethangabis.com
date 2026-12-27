@@ -26,6 +26,6 @@ export function DemoWorld({ onFrame, mount, awake, on }: { onFrame: Feed; mount:
     if (want !== shown.current) { shown.current = want; if (want) d.reveal(); else d.unreveal() }
   }), [onFrame]) // eslint-disable-line react-hooks/exhaustive-deps
   if (ok === false) return <div className="site missing">The demo did not load.</div>
-  if (!mount || !ok) return null   // the pale ground of .hole-world.s2 shows until the fluid fades in
+  if (!mount || !ok) return null   // the pale ground of .hole-world.demo shows until the fluid fades in
   return <iframe ref={ref} className={`site fade ${loaded ? 'live' : ''}`} src="/demo/index.html?bare=1" title="Engram demo" onLoad={ev => { relayEsc(ev); keepRoom(ref.current?.contentWindow); setLoaded(true) }} />
 }

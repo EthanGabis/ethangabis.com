@@ -14,6 +14,8 @@ export function DiveScene({ dive, overlays = [], before, children, className = '
     const e = dive.engine.current; if (!e) return
     for (const id in slots.current) {
       const el = slots.current[id]; if (!el) continue
+      const seen = e.isReady && !e.isOff(id) ? 'visible' : 'hidden'; if (el.style.visibility !== seen) el.style.visibility = seen
+      if (seen === 'hidden') continue
       if (el.dataset.mode === 'reveal') { el.style.clipPath = e.getOverlayClip(id); el.style.opacity = id !== f.targetId && f.cover > 0.55 ? '0' : '1' } // other holes go once the target owns the screen
       else {
         el.style.transform = e.getOverlayMatrix(id)
@@ -21,7 +23,6 @@ export function DiveScene({ dive, overlays = [], before, children, className = '
         if (el.style.width !== ws) el.style.width = ws
         if (el.style.height !== hs) el.style.height = hs
       }
-      el.style.visibility = e.isReady ? 'visible' : 'hidden'
     }
   }), [dive.onFrame]) // eslint-disable-line react-hooks/exhaustive-deps
   return (

@@ -10,8 +10,11 @@ export interface DiveLayer {
   moon?: { cx: number; cy: number; r: number } // no stars in front of it (image fractions; r of the width)
   ground?: [number, number, number, number] // a floor: the exponent runs from `far` at row y0 to `near` at row y1 [far, near, y0, y1], so the floor under an object moves with it; `exponent` then only seeds the solver
   mirror?: boolean   // past the painting's edge the plane goes on as its own reflection (a sky, a floor)
+  stamps?: Stamp[]   // the picture is a sheet of figures: each one is drawn at its places, back to front, and nothing else of it
   pan?: number       // how much of setPan() this plane slides (default 1; less on far planes, so a pan reads as depth)
 }
+// a figure cut from a plane's picture (box) and set down again: its point `from` stands at `to`, k times its size
+export type Stamp = { box: [number, number, number, number]; from: [number, number]; to: [number, number]; k: number }
 // a name in the sky: its middle, baseline and capital height as fractions of the painting, and how it is painted (px)
 export type Mark = { x: number; baseline: number; cap: number; paint: (x: CanvasRenderingContext2D, cap: number, cx: number, y: number) => void }
 
@@ -32,8 +35,9 @@ export interface DiveConfig {
   nameTexture?: { text: string; font: string; color: string; x: number; baseline: number; cap: number; behindLayerIndex: number
     sub?: { text: string; font: string; color: string; cap: number; gap: number }
     portrait?: { x: number; baseline: number; cap: number; lineGap: number; peak: [number, number][] } }
-  // a phone's titles: each centred at x of the back plane, in one texture, under layer 1
-  marks?: { fonts: string[]; words: Mark[] }
+  // titles under layer 1, each centred at its x, `gap` apart. They zoom with the back plane and slide by `pan`
+  marks?: { fonts: string[]; words: Mark[]; stops: number; gap: number; pan: number; follow: (stop: number, pan: number, vis: number) => [number, number] }   // the first `stops` words stand `gap` apart; the others can take the place of one of them (DiveEngine.setName)
+  wide?: boolean  // the painting goes on to both sides as its own reflection
   cover?: 'all'   // behind a phone browser's bottom bar (src/bleed.ts): the painting reaches the end of the page; default: it ends at the bar and its `mirror` planes go on
   lift?: number   // the painting sits this much higher, fraction of its height
   straighten: { start: number; end: number }

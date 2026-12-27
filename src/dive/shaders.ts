@@ -1,5 +1,5 @@
 // The two passes, as GLSL. sceneFrag() composites the planes; postFrag() straightens the camera, defocuses, and adds vignette and grain.
-import type { DiveLayer } from './config'
+import type { DiveConfig, DiveLayer } from './config'
 
 export const R_MAX = 24, MAX_DOF = 9   // blur radii, px
 // star sparkle: a bloom every `rate` s per star (±38%), `dur` s long, peak brightness ×`gain` (±20% per star), with a
@@ -20,28 +20,45 @@ bool hidden(vec2 p) {
   for (int i = 0; i < 4; i++) { vec2 a = uHole[i], e = uHole[(i + 1) % 4] - a, d = p - a; if (e.x * d.y - e.y * d.x <= 0.0) return false; }
   return true;
 }`
-export function sceneFrag(L: DiveLayer[], lake: boolean, det: boolean) {
+const v4 = (v: number[]) => `vec4(${v.map(x => x.toFixed(5)).join(', ')})`
+// a sheet of figures: every figure whose box holds this point, back to front. The step per pixel is known, so the mip level needs no
+// derivative, which would be wrong at a box's edge.
+const stampsFn = (l: DiveLayer, i: number) => {
+  const S = l.stamps!, n = S.length
+  return `const vec4 BOX${i}[${n}] = vec4[${n}](${S.map(s => v4(s.box)).join(', ')});
+const vec4 AT${i}[${n}] = vec4[${n}](${S.map(s => v4([...s.from, ...s.to])).join(', ')});
+const float K${i}[${n}] = float[${n}](${S.map(s => (1 / s.k).toFixed(5)).join(', ')});
+vec4 stamps${i}(vec2 uv, vec2 d) {
+  vec4 o = vec4(0.0);
+  for (int i = 0; i < ${n}; i++) {
+    vec2 s = AT${i}[i].xy + (uv - AT${i}[i].zw) * K${i}[i]; vec4 b = BOX${i}[i];
+    if (s.x > b.x && s.y > b.y && s.x < b.z && s.y < b.w) { vec4 q = textureGrad(uL${i}, s, vec2(d.x * K${i}[i], 0.0), vec2(0.0, d.y * K${i}[i])); o = q + o * (1.0 - q.a); }
+  }
+  return o;
+}`
+}
+export function sceneFrag(L: DiveLayer[], lake: boolean, det: boolean, marks?: DiveConfig['marks']) {
   const M = L.length
   const layer = (l: DiveLayer, i: number) => [
     `float z${i} = uZ[${i}]; vec2 f${i} = lay(rel, z${i}, uAmp[${i}], uPanL[${i}]);`,   // f: frame coords (the effects' space), uv: the plane's texels
     `float e${i} = ${flt(l.exponent)};`,
-    l.ground ? `e${i} = groundExp(f${i}, uG${i}); for (int k = 0; k < 3; k++) { z${i} = pow(uZoom, e${i}); f${i} = lay(rel, z${i}, e${i}, uPanL[${i}]); e${i} = 0.5 * (e${i} + groundExp(f${i}, uG${i})); } z${i} = pow(uZoom, e${i}); f${i} = lay(rel, z${i}, e${i}, uPanL[${i}]);` : '',
+    l.ground ? `e${i} = groundExp(f${i}, uG${i}); for (int k = 0; k < 3; k++) { z${i} = pow(uZoom, e${i}); f${i} = lay(rel, z${i}, e${i}, slide(${i}, f${i}, uG${i})); e${i} = 0.5 * (e${i} + groundExp(f${i}, uG${i})); } z${i} = pow(uZoom, e${i}); f${i} = lay(rel, z${i}, e${i}, slide(${i}, f${i}, uG${i}));` : '',
     `vec2 uv${i} = pre(f${i}, uPre[${i}]);`,
     lake && l.kind === 'mid' ? `float sp${i}; uv${i} = lakeWarp(uv${i}, sp${i});` : '',
-    `vec4 l${i} = texture(uL${i}, uv${i}); float r${i} = max(uMag * z${i}, defocus(e${i}));`,
+    `vec4 l${i} = ${l.stamps ? `stamps${i}(uv${i}, 1.0 / (size * z${i} * uPre[${i}] * uDpr))` : `texture(uL${i}, uv${i})`}; float r${i} = max(uMag * z${i}, defocus(e${i}));`,
     l.stars ? `l${i}.rgb = stars(uL${i}, uv${i}, l${i}.rgb, f${i}, z${i} * size.y);` : '',
     det && l.kind === 'fg' ? `{ vec2 duv = (uv${i} - uDetRect.xy) / (uDetRect.zw - uDetRect.xy); vec4 fd = texture(uDet, duv);
       float inD = uDetW * float(all(greaterThanEqual(duv, vec2(0.0))) && all(lessThanEqual(duv, vec2(1.0)))); l${i} = mix(l${i}, fd, inD);
       vec2 db = max(max(uBezel.xy - uv${i}, uv${i} - uBezel.zw), 0.0); float bezel = 1.0 - smoothstep(0.0, 0.01, length(db * vec2(uImgAspect, 1.0)));
       r${i} = mix(r${i}, mix(r${i} / uDetScale, 0.0, bezel), inD); }` : '',
-    `l${i} *= uPlanes; c = c * (1.0 - l${i}.a) + l${i}.rgb${lake && l.kind === 'mid' ? ` + sp${i} * l${i}.a` : ''}; r = mix(r, r${i}, l${i}.a);`,
+    `${l.stamps ? '' : `l${i} *= uPlanes; `}c = c * (1.0 - l${i}.a) + l${i}.rgb${lake && l.kind === 'mid' ? ` + sp${i} * l${i}.a` : ''}; r = mix(r, r${i}, l${i}.a);`,
     `NAME(${i + 1})`,
   ].filter(Boolean).join('\n  ')
   return `#version 300 es
 precision highp float;
 // uPlanes: 0 shows the plate alone, 1 the planes
 uniform sampler2D uPlate, uLake, uName, uDet${L.map((_, i) => `, uL${i}`).join('')};
-uniform float uNameA, uNameBand, uNameY; uniform int uNameAt;
+uniform float uNameA, uNameBand, uNameY; uniform int uNameAt;${marks ? ' uniform float uNamePan; uniform vec4 uNameGrid; uniform vec2 uNameRow; uniform vec4 uNameNow;' : ''}   // the names' sheet: uNameGrid = first cell's left edge, cell width, columns, rows; uNameRow = its top row, 1 / its height; uNameNow = the stop whose name can change: its number, its cell in the sheet, how far it stands to the right and down
 uniform vec2  uRes; uniform vec4 uCov; uniform float uDpr, uImgAspect;   // uCov: the painting's box, px (x, y, w, h)
 uniform float uZ[${M}], uPre[${M}], uAmp[${M}], uPanL[${M}], uZp, uAmpP, uPanP, uMagP, uZoom, uMag, uFocusE, uPlateE, uPlanes;${L.map((l, i) => l.ground ? ` uniform vec4 uG${i};` : '').join('')}
 uniform vec2  uFocus, uPar; uniform float uTime;
@@ -58,6 +75,8 @@ float vnoise(vec2 p) {
 vec2 lay(vec2 rel, float z, float amp, float pan) { return uFocus + (rel + uPar * amp + vec2(pan, 0.0)) / z; }   // pan: the crop slid sideways (frame fractions), about the focus like the zoom
 vec2 pre(vec2 uv, float k) { return 0.5 + (uv - 0.5) / k; }
 float groundExp(vec2 uv, vec4 g) { return mix(g.x, g.y, smoothstep(g.z, g.w, uv.y)); }   // the exponent doubles as the cursor-parallax amplitude
+// a floor slides sideways as it zooms: the far rows less, the row under the front plane with it
+float slide(int i, vec2 uv, vec4 g) { return mix(uPanL[i], uPanL[${M - 1}], smoothstep(g.z, g.w, uv.y)); }
 float defocus(float e) { return uDof * clamp(uFocusE - e, 0.0, 1.0) * ${MAX_DOF}.0; }
 vec2 lakeWarp(vec2 uv, out float sparkle) {
   float m = texture(uLake, uv).r; sparkle = 0.0;
@@ -107,6 +126,7 @@ vec3 stars(sampler2D tex, vec2 tuv, vec3 col, vec2 uv, float planePx) {
   }
   return col + mix(vec3(0.9, 0.95, 1.0), vec3(0.72, 0.86, 1.0), min(blm, 1.0)) * (acc * 0.45 + xr * 0.30) * mk * (1.0 - smoothstep(0.08, 0.3, lm));
 }
+${L.map((l, i) => l.stamps ? stampsFn(l, i) : '').join('')}
 #define NAME(i) if (uNameAt == i) { c = c * (1.0 - nm.a) + nm.rgb; r = mix(r, max(uMag * uZ[0], rN), nm.a); }
 
 void main() {
@@ -117,9 +137,20 @@ void main() {
 
   float rN = defocus(${flt(L[0].exponent)});   // the name rides the back plane
   vec2 uvP = lay(rel, uZp, uAmpP, uPanP);
-  vec2 uvN = lay(rel, uZ[0], uAmp[0], uPanL[0]);
-  vec2 nuv = (uvN - vec2(0.0, uNameY)) * vec2(1.0, 1.0 / uNameBand); vec2 ndx = dFdx(nuv), ndy = dFdy(nuv);
-  vec4 nm = (uNameA > 0.0 && nuv.y > 0.0 && nuv.y < 1.0) ? textureGrad(uName, nuv, ndx, ndy) * uNameA : vec4(0.0);
+  vec2 uvN = lay(rel, uZ[0], uAmp[0], ${marks ? 'uNamePan' : 'uPanL[0]'});
+  ${marks ? `vec2 g = vec2((uvN.x - uNameGrid.x) / uNameGrid.y, (uvN.y - uNameY - uNameRow.x) * uNameRow.y), sheet = uNameGrid.zw; float cell = floor(g.x);
+  vec2 gd = 1.0 / (size * uZ[0] * uDpr) * vec2(1.0 / uNameGrid.y, uNameRow.y) / sheet;
+  vec4 nm = vec4(0.0);
+  if (uNameA > 0.0 && g.y > -0.1 && g.y < 1.6) {
+    vec2 at = vec2(g.x - cell, g.y); float own = cell;
+    vec2 q = vec2(g.x - uNameNow.x - uNameNow.z, g.y - uNameNow.w);
+    #define WORD(c, v) textureGrad(uName, (vec2(mod(c, sheet.x), floor((c) / sheet.x)) + (v)) / sheet, vec2(gd.x, 0.0), vec2(0.0, gd.y))
+    if (cell >= 0.0 && cell < ${flt(marks.stops)} && cell != uNameNow.x && at.y > 0.0 && at.y < 1.0) nm = WORD(own, at);
+    if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) { vec4 w = WORD(uNameNow.y, q); nm = w + nm * (1.0 - w.a); }
+    nm *= uNameA;
+  }`
+  : `vec2 nuv = (uvN - vec2(0.0, uNameY)) * vec2(1.0, 1.0 / uNameBand); vec2 ndx = dFdx(nuv), ndy = dFdy(nuv);
+  vec4 nm = (uNameA > 0.0 && nuv.y > 0.0 && nuv.y < 1.0) ? textureGrad(uName, nuv, ndx, ndy) * uNameA : vec4(0.0);`}
 
   float r = max(uMagP, defocus(uPlateE));
   vec3 c = texture(uPlate, uvP).rgb;

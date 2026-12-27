@@ -5,15 +5,8 @@ export const report = (what: object) => {
   if (import.meta.env.VITE_REPORT) fetch('/__report', { method: 'POST', body: JSON.stringify(what) }).catch(() => {})
 }
 
-// the page load, in ms: the first paint, the first picture, and the live scene on top of it
-if (import.meta.env.VITE_REPORT) {
-  const look = () => {
-    if (!document.querySelector('#root .stage.ready:not(.desert)')) return void setTimeout(look, 16)
-    const pic = performance.getEntriesByType('resource').find(r => /first\/(phone|wide)/.test(r.name)) as PerformanceResourceTiming | undefined
-    report({ load: { paint: Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? -1), picture: Math.round(pic?.responseEnd ?? -1), live: Math.round(performance.now()) } })
-  }
-  look()
-}
+// the page load, in ms: the first paint, and the opening, when everything is up
+if (import.meta.env.VITE_REPORT) void window.page.open.then(() => report({ load: { paint: Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? -1), open: Math.round(performance.now()) } }))
 
 // every movement of the scroll, as its frames: [progress in %, ms since the frame before]
 if (import.meta.env.VITE_REPORT) {

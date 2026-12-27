@@ -132,9 +132,23 @@ function drag(px: number) {
 // fingers leave. That momentum only ever shrinks: once it does, the gesture is over and the glide takes its speed.
 const unit = (e: WheelEvent) => e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1
 let mouse = false, dyPrev = 0, peak = 0, falls = 0, floor = 0   // floor: the smallest delta since the momentum began
+// A sideways wheel moves the row of computers: one gesture is one step, as everywhere. It goes out as the finger's `slide` does.
+let row = 0, rowAt = -1e9, sideways = false, rowDone = false, rowT: ReturnType<typeof setTimeout> | undefined
+function rowWheel(e: WheelEvent) {
+  const now = performance.now(), fresh = now - Math.max(rowAt, lastIn) > MOTION.gap
+  if (fresh) { sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.2; row = 0; rowDone = false }
+  if (!sideways) return false
+  rowAt = now; if (rowDone || locked || level !== 'desert' || p > 0.01) return true
+  if (fresh) slide('start', 0)
+  row -= e.deltaX * unit(e); clearTimeout(rowT)
+  const end = (v: number) => { rowDone = true; slide('end', row, v) }
+  if (Math.abs(row) > 90) end(Math.sign(row) * 700); else { slide('move', row); rowT = setTimeout(end, 90, 0) }
+  return true
+}
 addEventListener('wheel', e => {
   if (e.ctrlKey) return
   e.preventDefault(); touching = false
+  if (rowWheel(e)) return
   const px = e.deltaY * unit(e), dy = Math.abs(px); if (!dy) return
   const now = performance.now(), gap = now - lastIn, d: Dir = px > 0 ? 1 : -1; lastIn = now
   if (e.deltaMode !== 0 || (dy >= 40 && gap >= 40)) mouse = true

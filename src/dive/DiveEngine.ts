@@ -22,7 +22,7 @@ const RISE = 0.15   // how far below its place a name (cfg.marks) starts, behind
 const HOLE = { px: 28, k: 0.08 }   // the glass hides the painting: nothing is drawn there, up to this far inside its edge (px: past the blur's reach; k: of its size, past its round corners)
 const UNIT = { lake: 1, plate: 2, det: 3, name: 4, layer0: 5 } // texture units (0 = the scene FBO)
 
-type Target = { id: string; quad: Quad; coverSize?: [number, number]; layer: number; straighten?: { start: number; end: number }; radius?: number[]; amp: number; pk: number; matrix: string; clip: string; coverMatrix: string; paneMatrix: string; coverSrc: M3; coverRect: number[][]; R: number[][]; Rsrc: M3; slot: [number, number] }
+type Target = { id: string; off: boolean; quad: Quad; coverSize?: [number, number]; layer: number; straighten?: { start: number; end: number }; radius?: number[]; amp: number; pk: number; matrix: string; clip: string; coverMatrix: string; paneMatrix: string; coverSrc: M3; coverRect: number[][]; R: number[][]; Rsrc: M3; slot: [number, number] }
 
 export class DiveEngine {
   readonly ready: Promise<void>          // every texture up
@@ -37,7 +37,7 @@ export class DiveEngine {
   private zArr: Float32Array; private panArr: Float32Array
   private pan = 0; private panV = 0; private panTo: number | null = null; private panAt = 0
   private rise = 1; private seen: [number, number] = [0, 1]; private dirty = true; private clock = 0; private clockAt = 0
-  private nameAt = -1; private nameBand = 1; private band0 = 1; private nameCrop = -1; private marked = false; private nameT = 0
+  private nameAt = -1; private nameBand = 1; private band0 = 1; private nameCrop = -1; private marked = false; private strip = [0, 1]; private nameT = 0
   private focus: Target; private targets: Target[]
   private imgAspect = 16 / 9; private plateW = 3840; private texReady = false; private units: WebGLTexture[] = []; private whole = false; private planes = 0; private det = false
   private vw = 1; private vh = 1; private dpr = 1; private scale = 1; private lnZmax = 1; private srcRect: M3 = I3; private over: number; private parallax: number
@@ -68,12 +68,12 @@ export class DiveEngine {
     this.pk = L.map(l => l.pan ?? 1)
     const mid = L.findIndex(l => l.kind === 'mid'); this.plateAt = cfg.plateLayer ?? (mid >= 0 ? mid : N - 1)
     this.zArr = new Float32Array(N); this.panArr = new Float32Array(N)
-    const nt = cfg.nameTexture; if (cfg.marks) { this.nameAt = 1; this.nameBand = Math.max(...cfg.marks.words.map(w => w.baseline + w.cap * 0.35)) }
+    const nt = cfg.nameTexture; if (cfg.marks) { this.nameAt = 1; const w = cfg.marks.words; this.strip = [Math.min(...w.map(w => w.baseline - w.cap * 1.5)), Math.max(...w.map(w => w.baseline + w.cap * 0.55)) + 0.03] }
     if (nt) { this.nameAt = Math.min(nt.behindLayerIndex, N); this.nameBand = this.band0 = nt.baseline + nt.cap * (0.3 + (nt.sub ? nt.sub.gap + nt.sub.cap * 1.5 : 0)) }   // baseline + descender + the subtitle block
-    this.targets = cfg.targets.map(t => { const [w, h] = t.coverSize ?? [1, 1], layer = t.layer ?? N - 1; return { ...t, layer, amp: this.amp[layer], pk: this.pk[layer], matrix: '', clip: 'none', coverMatrix: '', paneMatrix: '', coverSrc: basisToPoints([[0, 0], [w, 0], [w, h], [0, h]]), coverRect: [], R: [], Rsrc: I3, slot: [1, 1] } })
+    this.targets = cfg.targets.map(t => { const [w, h] = t.coverSize ?? [1, 1], layer = t.layer ?? N - 1; return { ...t, off: false, layer, amp: this.amp[layer], pk: this.pk[layer], matrix: '', clip: 'none', coverMatrix: '', paneMatrix: '', coverSrc: basisToPoints([[0, 0], [w, 0], [w, h], [0, h]]), coverRect: [], R: [], Rsrc: I3, slot: [1, 1] } })
     this.focus = this.targets.find(t => t.id === cfg.focusTargetId) ?? this.targets[0]
 
-    this.S = this.program(sceneFrag(L, !!cfg.lake, !!cfg.detail), ['uPlate', 'uLake', 'uName', 'uDet', ...L.map((_, i) => `uL${i}`), ...L.flatMap((l, i) => l.ground ? [`uG${i}`] : []), 'uNameA', 'uNameBand', 'uNameY', 'uNameAt', 'uRes', 'uCov', 'uDpr', 'uImgAspect', 'uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP', 'uZoom', 'uMag', 'uFocusE', 'uPlateE', 'uPlanes', 'uFocus', 'uPar', 'uTime', 'uDetRect', 'uDetW', 'uDetScale', 'uBezel', 'uDof', 'uMoon', 'uHorizon', 'uHole'])
+    this.S = this.program(sceneFrag(L, !!cfg.lake, !!cfg.detail, cfg.marks), ['uPlate', 'uLake', 'uName', 'uDet', ...L.map((_, i) => `uL${i}`), ...L.flatMap((l, i) => l.ground ? [`uG${i}`] : []), 'uNameA', 'uNameBand', 'uNameY', 'uNameAt', 'uNamePan', 'uNameGrid', 'uNameRow', 'uNameNow', 'uRes', 'uCov', 'uDpr', 'uImgAspect', 'uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP', 'uZoom', 'uMag', 'uFocusE', 'uPlateE', 'uPlanes', 'uFocus', 'uPar', 'uTime', 'uDetRect', 'uDetW', 'uDetScale', 'uBezel', 'uDof', 'uMoon', 'uHorizon', 'uHole'])
     this.P = this.program(postFrag(cfg.lite ? 8 : 16), ['uScene', 'uRes', 'uDpr', 'uFpx', 'uDof', 'uTime', 'uFade', 'uHinv', 'uHole'])
     const vbo = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
@@ -88,6 +88,7 @@ export class DiveEngine {
     for (let u = 1; u < UNIT.layer0 + N; u++) {
       this.texture(u, true)
       if (u === UNIT.plate || L[u - UNIT.layer0]?.mirror) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT)
+      if (cfg.wide && (u === UNIT.plate || L[u - UNIT.layer0]?.mirror)) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT)
     }
     gl.useProgram(this.S.prog!)
     gl.uniform1i(this.S.uLake, UNIT.lake); gl.uniform1i(this.S.uPlate, UNIT.plate); gl.uniform1i(this.S.uDet, UNIT.det); gl.uniform1i(this.S.uName, UNIT.name)
@@ -158,13 +159,16 @@ export class DiveEngine {
     this.imgAspect = w / h; this.plateW = w
     if (!await this.put(UNIT.plate, cfg.backplate ?? cfg.layers[0].url, gl.RGB, plate)) console.warn('the plate is empty')
     if (this.disposed) return
+    // the figures belong to the first picture: the plate is the empty scene
+    let whole = true; const figures = this.L.findIndex(l => l.stamps)
+    if (figures >= 0) { whole = await this.put(UNIT.layer0 + figures, this.L[figures].url, gl.RGBA); if (this.disposed) return }
     this.texReady = true; this.resize(); await this.named; if (this.disposed) return
     this.showed()   // ...the scene is live from here; everything below only sharpens it
 
-    let whole = true
-    let coming = picture(this.L[0].url)   // one ahead: the next picture is decoded, off this thread, while this one goes up
-    for (const [i, l] of this.L.entries()) {
-      const pic = await coming, next = this.L[i + 1]; if (this.disposed) return
+    const planes = [...this.L.entries()].filter(([i]) => i !== figures)
+    let coming = picture(planes[0][1].url)   // one ahead: the next picture is decoded, off this thread, while this one goes up
+    for (const [n, [i, l]] of planes.entries()) {
+      const pic = await coming, next = planes[n + 1]?.[1]; if (this.disposed) return
       if (next) { coming = picture(next.url); coming.catch(() => {}) }
       await this.breathe(); whole = await this.put(UNIT.layer0 + i, l.url, gl.RGBA, pic) && whole; if (this.disposed) return
     }
@@ -209,14 +213,37 @@ export class DiveEngine {
   // Portrait (nameTexture.portrait): one word per line at x of the visible width, shrunk so the last line's tail ends inside
   // the peak's measured silhouette at its own baseline; the subtitle wraps to the sky wedge left of the peak.
   private nameCropNow() { return Math.max(0, (1 - this.vw * this.over / this.cov.dw) / 2) + (this.panTo ?? this.pan) }   // the visible left edge, image x
-  private relayoutName() { if (this.cfg.marks) { if (this.marked !== MOBILE) { this.marked = MOBILE; this.renderMarks(this.cfg.marks) } return } const n = this.cfg.nameTexture; if (n && this.nameCropNow() !== this.nameCrop) { clearTimeout(this.nameT); if (this.nameCrop < 0) this.named = this.renderName(n); else this.nameT = setTimeout(() => this.renderName(n), 150) } } // first render now, re-layouts debounced
+  private relayoutName() { if (this.cfg.marks) { if (!this.marked) { this.marked = true; this.named = this.renderMarks(this.cfg.marks) } return } const n = this.cfg.nameTexture; if (n && this.nameCropNow() !== this.nameCrop) { clearTimeout(this.nameT); if (this.nameCrop < 0) this.named = this.renderName(n); else this.nameT = setTimeout(() => this.renderName(n), 150) } } // first render now, re-layouts debounced
   private async renderMarks(m: NonNullable<DiveConfig['marks']>) {
     await Promise.all(m.fonts.map(f => document.fonts.load(f)))
     if (this.disposed) return
-    const c = document.createElement('canvas'); c.width = 3072; const H = c.width / this.imgAspect; c.height = Math.round(H * this.nameBand)
+    // one cell for each name, in rows of four: as many names as there are projects, and never a texture that is too wide
+    const [y0, y1] = this.strip, cw = 1024, cell = m.gap * m.pan, F = cw / cell, H = F / this.imgAspect, ch = Math.round((y1 - y0) * H), cols = Math.min(4, m.words.length), rows = Math.ceil(m.words.length / cols)
+    const c = document.createElement('canvas'); c.width = cols * cw; c.height = rows * ch
     const x = c.getContext('2d')!
-    if (MOBILE) for (const w of m.words) w.paint(x, w.cap * H, w.x * c.width, w.baseline * H)
+    for (const [i, w] of m.words.entries()) {
+      x.save(); x.translate((i % cols) * cw, Math.floor(i / cols) * ch); x.beginPath(); x.rect(0, 0, cw, ch); x.clip()
+      const one = document.createElement('canvas'); one.width = cw; one.height = ch   // painted alone: a name cuts holes for its light
+      w.paint(one.getContext('2d')!, w.cap * H, cw / 2, (w.baseline - y0) * H); x.drawImage(one, 0, 0); x.restore()
+    }
+    const gl = this.gl; gl.useProgram(this.S.prog!); gl.uniform4f(this.S.uNameGrid, m.words[0].x - cell / 2, cell, cols, rows); gl.uniform2f(this.S.uNameRow, y0, 1 / (y1 - y0))
     this.upload(UNIT.name, c, this.gl.RGBA); this.dirty = true; this.seen = [0, 1]; this.wake()
+  }
+  // The name of one stop can change to another word of the sheet: it goes down behind the ground, and the other one comes up.
+  // It can change its mind on the way.
+  private word = { stop: 0, cell: 0, want: 0, up: 1, at: 0 }
+  setName(stop: number, cell: number, now = this.reduced) {
+    const w = this.word
+    if (stop !== w.stop) { w.stop = stop; w.cell = w.want = stop; w.up = 1 }
+    if (w.want === cell && !(now && w.up < 1)) return
+    w.want = cell; w.at = performance.now(); if (now) { w.cell = cell; w.up = 1 }
+    this.dirty = true; this.wake()
+  }
+  private turnName(now: number) {   // true while it moves
+    const w = this.word, dt = Math.min(Math.max(now - w.at, 0), 50); w.at = now
+    if (w.cell !== w.want) { w.up = Math.max(0, w.up - dt / 170); if (!w.up) w.cell = w.want; return true }
+    if (w.up < 1) { w.up = Math.min(1, w.up + dt / 380); return true }
+    return false
   }
   // px from the pen to the ink of a line's first letter, read from the drawn letter: Safari's actualBoundingBoxLeft is 0 for any
   // letter that starts to the right of the pen
@@ -380,6 +407,7 @@ export class DiveEngine {
     const i = this.exp.indexOf(exponent), pk = this.pk[i] ?? 1, amp = this.amp[i] ?? 1
     return warp(this.H, this.project([fx, fy], Math.pow(this.zoom, exponent), [this.parUV[0] * amp, this.parUV[1] * amp], this.pan * pk))
   }
+  isOff(id: string) { return this.targets.find(t => t.id === id)?.off ?? true }   // wholly outside the picture
   projectQuad(id: string) { const t = this.targets.find(t => t.id === id)!; return this.projectTarget(t, this.zoom, this.parUV).map(q => warp(this.H, q)) }
   start() { this.active = true; this.wake() }
   stop() { this.active = false }
@@ -432,6 +460,8 @@ export class DiveEngine {
     const k = Math.max(0, 1 - px / w - (this.focus.radius ? HOLE.k : 0))
     return new Float32Array(q.flatMap(v => [c[0] + (v[0] - c[0]) * k, c[1] + (v[1] - c[1]) * k]))
   }
+  // the picture as it is now, drawn again so that it can be read in this same task
+  still() { this.dirty = true; this.frame(performance.now()); return this.canvas }
   private frame(now: number): boolean {
     const { gl, canvas, cfg, cov, vw, vh } = this
     const p = this.p = this.pinned ?? this.targetP   // no smoothing here: src/scroll.ts owns the motion, and a second filter is only delay
@@ -482,9 +512,13 @@ export class DiveEngine {
       gl.uniform1f(S.uTime, time)
       gl.uniform1f(S.uDof, dof)
       gl.uniform1f(S.uDetW, this.det ? smooth(0.35, 0.6, p) : 0); gl.uniform1f(S.uNameA, nameA); gl.uniform1f(S.uNameY, (1 - this.rise) * RISE)
+      if (cfg.marks) {
+        const w = this.word, m = cfg.marks, [dx, dy] = m.follow(w.stop, this.pan, vw / cov.dw), up = 1 - (1 - w.up) ** 3
+        gl.uniform1f(S.uNamePan, this.pan * m.pan); gl.uniform4f(S.uNameNow, w.stop, w.cell, dx / (m.gap * m.pan), (dy + (1 - up) * RISE) / (this.strip[1] - this.strip[0]))
+      }
       if (!this.active && p === 0 && this.L.length && cfg.marks) {
         // the rest of the picture is still in the buffer from the last full draw
-        const [a, b] = this.seen, x = Math.floor(a * canvas.width), top = this.dirty ? 0 : Math.min(...cfg.marks.words.map(w => w.baseline - w.cap * 1.1)), end = this.dirty ? 1 : Math.max(...cfg.marks.words.map(w => w.baseline)) + 0.05
+        const [a, b] = this.seen, x = Math.floor(a * canvas.width), top = this.dirty ? 0 : this.strip[0], end = this.dirty ? 1 : this.strip[1]
         const y0 = this.dirty ? 0 : Math.floor(canvas.height - (cov.oy + end * cov.dh) * this.dpr), y1 = this.dirty ? canvas.height : Math.ceil(canvas.height - (cov.oy + top * cov.dh) * this.dpr)
         gl.enable(gl.SCISSOR_TEST); gl.scissor(x, y0, Math.ceil(b * canvas.width) - x, y1 - y0)
       }
@@ -507,6 +541,9 @@ export class DiveEngine {
 
     for (const t of this.targets) {
       const focus = t === this.focus, pts = focus ? T : this.projectTarget(t, zoom, parUV).map(q => warp(H, q))
+      const off = !focus && (pts.every(q => q[0] < -40) || pts.every(q => q[0] > vw + 40) || pts.every(q => q[1] < -40) || pts.every(q => q[1] > vh + 40))
+      if (off && t.off) continue   // out of the picture, and already put away
+      t.off = off
       // the focus's slot is laid out at R's size and mapped onto the straightening glass; once straight (s = 1) it is the viewport
       // itself, 1:1 — its content re-lays out to the viewport, which shows the same centre crop, so the handoff is seamless
       if (focus && s >= 1) { t.matrix = this.matrix3d(rect); t.slot = [vw, vh] }
@@ -521,7 +558,8 @@ export class DiveEngine {
     const info: FrameInfo = { p, zoom, H, s, targetId: this.focus.id, quad, cover: area(clipRect(T, vw, vh)) / (vw * vh) }
     for (const cb of this.cbs) cb(info)
 
-    const still = Math.abs(this.targetP - p) < 1e-4 && Math.hypot(parTarget[0] - par[0], parTarget[1] - par[1]) < 1e-4 && this.panTo == null
+    const turning = !!cfg.marks && this.turnName(now)
+    const still = !turning && Math.abs(this.targetP - p) < 1e-4 && Math.hypot(parTarget[0] - par[0], parTarget[1] - par[1]) < 1e-4 && this.panTo == null
     return still && this.texReady
   }
 }

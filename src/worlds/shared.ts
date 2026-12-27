@@ -7,6 +7,9 @@ export const PASS = [0.82, 1] as const   // passing through the pane: the cover 
 // a world only ever sees its own dive (p = 0 while another screen is the target); box: its glass, in the world's own px;
 // at: where the world's viewport-sized layer sits (viewport px) — it follows the glass centroid but never lets its edge into the glass
 export interface WorldFrame { p: number; box: [number, number, number, number]; at: [number, number] }
+// calm: how many quiet moments the desert has had since it was built (heavy pages load one by one, in those); awake: the desert is open
+// and pages may move in it; diving: on the way into this very one
+export interface WorldProps { onFrame: Feed; arrived: boolean; calm: number; awake: boolean; diving: boolean }
 export type Feed = (cb: (f: WorldFrame) => void) => () => void
 
 // Vite serves the SPA index for any missing .html path, so "exists" means the body is not our own index.html.

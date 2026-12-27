@@ -29,6 +29,11 @@ function word(x: Ctx, text: string, cap: number, cx: number, y: number): Shape {
   return { draw: c => { set(c); c.fillText(text, l, y) }, box: [Math.floor(l - 4), Math.floor(y - cap * 1.12), Math.ceil(w + 8), Math.ceil(cap * 1.45)] }
 }
 
+// a name without a painting of its own: its project's two colours
+export const plain = (text: string, [a, b]: [string, string]): Mark['paint'] => (x, cap, cx, y) => cut(x, word(x, text, cap, cx, y), [[`${b}80`, cap * 0.5], [`${a}50`, cap * 0.16]], (i, w, h) => {
+  i.fillStyle = ramp(i, 0, h, [[0, '#ffffff'], [0.22, a], [0.95, b]]); i.fillRect(0, 0, w, h)
+})
+
 // Engram's monitor: its cyan, which comes apart into the field of characters on its screen
 const CHARS = ' .,:;irs23xftCL5SGAEXPhHM#9&@'
 export const monitor: Mark['paint'] = (x, cap, cx, y) => cut(x, word(x, 'Engram', cap, cx, y), [['rgba(91, 43, 214, .55)', cap * 0.5], ['rgba(30, 252, 255, .35)', cap * 0.16]], (i, w, h) => {
@@ -40,10 +45,10 @@ export const monitor: Mark['paint'] = (x, cap, cx, y) => cut(x, word(x, 'Engram'
     i.fillStyle = v > 0.82 ? '#ffffff' : v > 0.45 ? '#6ff6ff' : v > 0.25 ? '#c9a6ff' : '#9a72ff'
     i.fillText(CHARS[Math.max(4, Math.min(CHARS.length - 1, Math.floor(v * CHARS.length)))], (c + 0.5) * cw, (r + 0.5) * ch)
   }
-  i.fillStyle = ramp(i, 0, h, [[0, 'rgba(214, 253, 255, 1)'], [0.34, 'rgba(127, 243, 255, 1)'], [0.5, 'rgba(112, 226, 255, .92)'], [0.66, 'rgba(116, 170, 255, .5)'], [0.82, 'rgba(130, 110, 255, .18)']]); i.fillRect(0, 0, w, h)
+  i.fillStyle = ramp(i, 0, h, [[0, 'rgba(214, 253, 255, 1)'], [0.2, 'rgba(127, 243, 255, 1)'], [0.36, 'rgba(112, 226, 255, .85)'], [0.52, 'rgba(116, 170, 255, .4)'], [0.7, 'rgba(130, 110, 255, .1)']]); i.fillRect(0, 0, w, h)
 })
 
-// Engram's demo: the coloured glass of its screen (.pane.s2 in index.css), with the screen's fine lines
+// Engram's demo: the coloured glass of its screen (.pane.demo in index.css), with the screen's fine lines
 export const demo: Mark['paint'] = (x, cap, cx, y) => cut(x, word(x, 'Engram', cap, cx, y), [['rgba(158, 128, 255, .5)', cap * 0.5], ['rgba(120, 230, 240, .3)', cap * 0.16]], (i, w, h) => {
   i.fillStyle = '#f4f2ff'; i.fillRect(0, 0, w, h)
   for (const [px, py, r, c] of [[0.02, 0.1, 0.34, '196, 164, 255'], [0.3, 1, 0.3, '52, 208, 240'], [0.62, 0.95, 0.3, '158, 128, 255'], [0.78, 0, 0.32, '0, 214, 200'], [1, 0.8, 0.26, '176, 140, 255']] as const) {

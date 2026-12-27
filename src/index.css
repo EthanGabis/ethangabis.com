@@ -17,11 +17,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: non
 body { color: var(--ink); font-family: var(--sans); touch-action: none; -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 
-.root { position: fixed; inset: 0; height: 100vh; height: 100dvh; overflow: hidden; }   /* over the first picture (index.html), until the scene is up. dvh: a phone's browser bar comes and goes */
+.root { position: fixed; inset: 0; height: 100vh; height: 100dvh; overflow: hidden; }   /* dvh: a phone's browser bar comes and goes */
 .bleed, .bleed body { height: auto; overflow: visible; }
 .bleed .root { position: absolute; inset: 0 0 auto; height: calc(var(--st) + var(--vis) + var(--sb)); }
-.stage { position: absolute; inset: 0; overflow: hidden; background: var(--ground); opacity: 0; transition: opacity .6s ease; touch-action: none; }
-.stage.ready { opacity: 1; }                                 /* the same picture as the first one, now alive */
+.stage { position: absolute; inset: 0; overflow: hidden; background: var(--ground); opacity: 0; touch-action: none; }
+.stage.ready { opacity: 1; }
 .stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
 /* a viewport-sized slot mapped onto a target's glass by matrix3d each frame; content is clipped to the glass */
@@ -32,7 +32,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 .overlay[data-mode=reveal] { transition: opacity .25s ease; }
 
-/* The three machines' screens. They are dark out on the meadow and power on when you arrive in the desert; going back out
+/* The machines' screens. They are dark out on the meadow and power on when you arrive in the desert; going back out
    switches them off again. Two shutter bars meet in the middle (the picture opening from a line, and collapsing back to
    one), with a bright hairline that flashes on the way in and shrinks to a dot on the way out. --on/--off stagger them.
    Mapped onto the glass by the pane's own matrix, so it keystones with the machine. */
@@ -74,13 +74,17 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   padding: 11px 18px; border-radius: 999px; background: rgba(5, 6, 12, .72); font: 500 15px/1 var(--display); color: #fff;
 }
 
-/* ---- desert: the text block top-left in the sky, projected with the sky plane ---- */
-.desert-text { position: absolute; left: 0; top: 0; width: min(560px, 38vw); pointer-events: none; color: #fff; will-change: transform, opacity; text-shadow: 0 1px 2px rgba(0,0,0,.45), 0 2px 18px rgba(0,0,0,.35); font: 400 clamp(14px, 1.1vw, 19px)/1.45 var(--display); }
-.desert-text p { margin: .25em 0 0; text-wrap: pretty; }
-.h-name { margin: 0 0 .55em; font: 700 clamp(24px, 2.3vw, 42px)/1.05 var(--display); letter-spacing: -.02em; }
-.h-project { margin: .8em 0 0; font: 600 1.18em/1.2 var(--display); }
-.h-links { display: flex; gap: 8px; margin-top: .6em; }
-.h-links a { pointer-events: auto; }
+/* ---- desert: the title in the top row, and under each stop what it is and where to go. Its name stands in the sky ---- */
+.desert-text { position: absolute; inset: 0; pointer-events: none; color: #fff; will-change: transform, opacity; font: 500 16px/1.35 var(--display); }
+.h-name { position: absolute; left: 0; right: 0; top: calc(var(--st) + 24px); margin: 0; text-align: center; font: 700 clamp(22px, 2vw, 34px)/44px var(--display); letter-spacing: -.02em; }
+.h-one { position: absolute; left: 0; bottom: calc(26px + var(--sb)); width: 0; will-change: transform; }
+.h-one > div { position: absolute; left: 0; bottom: 0; translate: -50%; width: max-content; max-width: min(470px, 29vw); text-align: center; }
+.h-one p { margin: 0; text-wrap: balance; text-shadow: 0 1px 2px rgba(50, 8, 0, .7), 0 0 14px rgba(50, 8, 0, .7); }
+.h-one .h-more { margin-top: 4px; font-size: 14px; font-weight: 400; }
+@media (max-height: 1019px), (max-width: 1639px) { .h-more { display: none; } }
+.h-links { display: flex; justify-content: center; gap: 8px; } .h-one .h-links { margin-top: 9px; }
+.h-links a { pointer-events: auto; } .desert[inert] .h-links a { pointer-events: none; }
+.h-one .pill { background: rgba(5, 6, 12, .72); }   /* on the bright sand: dark, like the others */
 .pill { display: inline-flex; align-items: center; gap: 7px; padding: 9px 14px; border-radius: 999px; background: rgba(255, 255, 255, .14); color: #fff; font: 500 14px/1 var(--display); text-decoration: none; text-shadow: none; white-space: nowrap; transition: background .15s ease, color .15s ease; }
 .pill svg { width: 15px; height: 15px; margin-left: -2px; flex: none; }
 @media (hover: hover) { .pill:hover { background: #fff; color: #0b0b12; } }
@@ -89,7 +93,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .glow { position: absolute; left: 0; top: 0; width: 200px; height: 200px; pointer-events: none; mix-blend-mode: screen; will-change: transform, opacity; }
 .glow-in { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(closest-side, var(--g) 0%, transparent 100%); animation: breathe 4.2s ease-in-out infinite; }
 .desert[inert] .glow-in { animation-play-state: paused; }   /* still while it is a picture on the meadow's monitor */
-.glow.s1 { --g: rgba(30, 252, 255, .5); } .glow.s2 { --g: rgba(214, 205, 255, .6); } .glow.s3 { --g: rgba(150, 195, 255, .6); }
+.glow { --g: color-mix(in srgb, var(--a) 60%, transparent); } .glow.monitor { --g: rgba(30, 252, 255, .5); } .glow.demo { --g: rgba(214, 205, 255, .6); } .glow.mic { --g: rgba(150, 195, 255, .6); }
 @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: .88; } }
 
 /* a hole in the painting: the world behind the glass, translated with it, never scaled. The box is 160% of the scene, centred;
@@ -98,7 +102,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .hole-world { position: absolute; left: -30%; top: -30%; width: 160%; height: 160%; overflow: hidden; will-change: transform; }
 .hole-world.unlit { visibility: hidden; transition: visibility 0s 1s; }   /* the machines are off: nothing behind the black glass paints (after the switch-off has played) */
 .hole-world.behind { visibility: hidden; }
-.hole-world.s2 { background: #f1f0fb; }   /* the demo's own ground, also behind the row that the bar will take */
+.hole-world.demo { background: #f1f0fb; }   /* the demo's own ground, also behind the row that the bar will take */
 .world-vp { position: absolute; left: 18.75%; top: 18.75%; width: 62.5%; height: 62.5%; }
 .mobile .world-vp { left: calc(50% - 50vw); width: 100vw; }   /* a phone's slot is wider than the screen until the arrival: the pages inside must not be laid out twice */
 /* the monitor cover's character field (AsciiField): viewport-sized in the slot, so the clip gives it the glass and its cells stay screen-space */
@@ -118,10 +122,13 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .weather { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }   /* the chimney plume and the birds, between the painting and the monitor's slot */
 .scan { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,.08) 0 1px, transparent 1px 3px); }
 
+/* a project without a style of its own: its two colours in the dark */
+.pane { background: radial-gradient(70% 80% at 100% 0%, color-mix(in srgb, var(--b) 80%, transparent), transparent), radial-gradient(60% 60% at 0% 110%, color-mix(in srgb, var(--a) 45%, transparent), transparent), #0a0a18; }
+.cv-mark, .cv-sub, .cv-hint { color: var(--a); }
 /* the pane: frosted glass mapped onto the whole glass quad at every p (edge to edge; the slot's clip gives it the CRT corners) */
 .pane { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; will-change: transform, opacity, filter; }
-.pane.s1 { background: #05060f; }   /* opaque: the field draws on it, nothing of the monitor shows before the pass */
-.pane.s2 {   /* the demo's palette (BASE_PALETTE in its fluid-background.js), strongest away from the words; its live fluid moves underneath */
+.pane.monitor { background: #05060f; }   /* opaque: the field draws on it, nothing of the monitor shows before the pass */
+.pane.demo {   /* the demo's palette (BASE_PALETTE in its fluid-background.js), strongest away from the words; its live fluid moves underneath */
   background:
     radial-gradient(60% 75% at 100% 0%, rgba(0, 214, 200, .95), transparent),
     radial-gradient(62% 72% at 100% 78%, rgba(158, 128, 255, .95), transparent),
@@ -132,9 +139,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 /* the real hero in small, opaque: the glass at rest is too small a window on the full-size one. It hangs low, so the words are
    on its white, and rises to its place in the full-size hero behind it (--k: 0 → 1) as they fade. */
-.pane.s3 { --low: .4; background: #fff url(/mic/hero.webp) 0 calc(var(--low) * (1 - var(--k, 0)) * var(--H)) / 100% 100% no-repeat; }
-.mobile .pane.s3 { --low: .5; }
-.mobile .pane.s2 { background-color: #f1f0fb; backdrop-filter: none; -webkit-backdrop-filter: none; }   /* a phone does not blur a live page behind it: the same colours, painted */
+.pane.mic { --low: .4; background: #fff url(/mic/hero.webp) 0 calc(var(--low) * (1 - var(--k, 0)) * var(--H)) / 100% 100% no-repeat; }
+.mobile .pane.mic { --low: .5; }
+.mobile .pane.demo { background-color: #f1f0fb; backdrop-filter: none; -webkit-backdrop-filter: none; }   /* a phone does not blur a live page behind it: the same colours, painted */
 
 /* the cover: one left-aligned editorial grid in the glass's own box (--W: its width, set by Desert.tsx), type in fractions
    of W: wordmark row, tagline (≤ 2 lines), paragraph (≤ 3 lines), hint pinned bottom-left. Over the pane. */
@@ -145,29 +152,31 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 .cv-body { display: flex; flex-direction: column; align-items: flex-start; }
 .cv-mark { font: 700 calc(.16 * var(--W))/1 var(--sans); letter-spacing: -.03em; }
-.cv-sub { margin-top: .3em; font: 500 calc(.026 * var(--W))/1 var(--mono); letter-spacing: .28em; }
+.cv-sub { text-transform: uppercase; margin-top: .3em; font: 500 calc(.026 * var(--W))/1 var(--mono); letter-spacing: .28em; }
 .cv-tag { margin-top: .45em; max-width: calc(.78 * var(--W)); font: 600 calc(.062 * var(--W))/1.1 var(--sans); color: #fff; text-wrap: balance; }   /* .6em: 3 paragraph lines + the hint fit the box */
 .cv-text { margin: .55em 0 0; max-width: min(calc(.78 * var(--W)), 34ch); font: 400 calc(.03 * var(--W))/1.45 'Inter', var(--sans); color: #b8c0e0; text-wrap: pretty; }
 .cv-hint { margin-top: auto; padding-top: calc(.04 * var(--W)); max-width: calc(.78 * var(--W)); font: 500 calc(.024 * var(--W))/1.3 var(--mono); letter-spacing: .04em; }   /* bottom of the box, but always ≥ .05W below the paragraph */
 /* monitor: cyan wordmark over the character field */
-.cover.s1 .cv-mark { color: #7ff3ff; }
-.cover.s1 .cv-sub, .cover.s1 .cv-hint { color: #8fdcff; }
+.cover.monitor .cv-mark { color: #7ff3ff; }
+.cover.monitor .cv-sub, .cover.monitor .cv-hint { color: #8fdcff; }
 /* demo: the demo's glass tokens — dark ink on the frosted white-lilac pane */
-.cover.s2 .cv-mark, .cover.s2 .cv-tag { color: #1a1a2e; }
-.cover.s2 .cv-sub, .cover.s2 .cv-hint { color: #4a2fd0; }
-.cover.s2 .cv-text { color: #2b2b47; }
+.cover.demo .cv-mark, .cover.demo .cv-tag { color: #1a1a2e; }
+.cover.demo .cv-sub, .cover.demo .cv-hint { color: #4a2fd0; }
+.cover.demo .cv-text { color: #2b2b47; }
 /* mic: its own hero in small — everything centred, blue title and slate text on the white, the way in as the site's own button */
-.cover.s3 { align-items: center; text-align: center; padding-top: calc(.07 * var(--W)); }
-.cover.s3 .cv-body { align-items: center; margin-bottom: calc(.045 * var(--W)); }
-.cover.s3 .cv-pill { box-sizing: border-box; justify-content: center; width: calc(.3 * var(--W)); font-size: calc(.1 * var(--W)); line-height: 1; padding: .2em 0; pointer-events: auto; }
-.cover.s3 .cv-tag { margin-top: .6em; font-size: calc(.056 * var(--W)); max-width: calc(.8 * var(--W)); color: #1d4ed8; }
-.cover.s3 .cv-text { color: #475569; text-wrap: balance; max-width: calc(.74 * var(--W)); }
-.cover.s3 .cv-hint { padding: .8em 1.5em; border-radius: 999px; background: linear-gradient(100deg, #2563eb, #1e2a5e); color: #fff; }
+.cover.mic { align-items: center; text-align: center; padding-top: calc(.07 * var(--W)); }
+.cover.mic .cv-body { align-items: center; margin-bottom: calc(.045 * var(--W)); }
+.cover.mic .cv-pill { box-sizing: border-box; justify-content: center; width: calc(.3 * var(--W)); font-size: calc(.1 * var(--W)); line-height: 1; padding: .2em 0; pointer-events: auto; }
+.cover.mic .cv-tag { margin-top: .6em; font-size: calc(.056 * var(--W)); max-width: calc(.8 * var(--W)); color: #1d4ed8; }
+.cover.mic .cv-text { color: #475569; text-wrap: balance; max-width: calc(.74 * var(--W)); }
+.cover.mic .cv-hint { padding: .8em 1.5em; border-radius: 999px; background: linear-gradient(100deg, #2563eb, #1e2a5e); color: #fff; }
 
 /* an opened world: a full-screen in-app iframe; the pill rides above it */
 .site { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: var(--ground); z-index: 3; }
 .site.fade { opacity: 0; transition: opacity .5s ease; } .site.fade.live { opacity: 1; }
 .site.loading { background: linear-gradient(rgba(255,196,90,.18), rgba(255,196,90,.18)), #1a0f14; }   /* warm dim while an iframe loads */
+.site.page { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; background: #0a0a18; font: 400 18px/1.5 var(--display); }
+.site.page h2 { margin: 0; font: 700 clamp(56px, 10vw, 150px)/1 var(--sans); letter-spacing: -.035em; } .site.page p { margin: 1em 24px 0; }
 .site.missing { display: grid; place-items: center; font: 500 13px/1 var(--mono); color: rgba(255,255,255,.6); }
 
 /* the focusable stand-in for a screen: keyboard only — the pointer is hit-tested against the projected quad, so it never eats a click */
@@ -175,37 +184,31 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .hit:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 
 /* ---- the site's own controls (src/Chrome.tsx) ---- */
-.links { position: absolute; z-index: 2; top: calc(30px + var(--st)); right: calc(36px + env(safe-area-inset-right)); display: flex; gap: 8px; opacity: 0; transition: opacity .3s ease; }
+.links { position: absolute; z-index: 2; top: calc(29px + var(--st)); right: calc(24px + env(safe-area-inset-right)); display: flex; gap: 8px; opacity: 0; transition: opacity .3s ease; }
 .links.on { opacity: 1; }
 .links .pill { background: rgba(5, 6, 12, .6); }   /* on the bright sky: dark, like Back */
 @media (hover: hover) { .links .pill:hover { background: #fff; } }
-.back { position: absolute; z-index: 2; left: calc(28px + env(safe-area-inset-left)); bottom: calc(28px + var(--sb)); padding: 11px 18px; border-radius: 999px; display: inline-flex; align-items: center; gap: 7px; background: rgba(5, 6, 12, .72); font: 500 15px/1 var(--display); opacity: 0; transition: opacity .3s ease, background .2s ease; }
+.back { position: absolute; z-index: 2; left: calc(24px + env(safe-area-inset-left)); top: calc(24px + var(--st)); height: 44px; padding: 0 18px; border-radius: 999px; display: inline-flex; align-items: center; gap: 7px; background: rgba(5, 6, 12, .72); font: 500 15px/1 var(--display); opacity: 0; transition: opacity .3s ease, background .2s ease; }
 .back svg { width: 15px; height: 15px; }
 .back.on { opacity: 1; }
 @media (hover: hover) { .back:hover { background: #05060c; } }
 /* inside a project: Back and one link float on it. The pointer goes through the row between them */
 .bar { position: absolute; z-index: 5; inset: calc(20px + var(--st)) 16px auto; display: flex; justify-content: space-between; pointer-events: none; opacity: 0; transition: opacity .3s ease; }
 .bar.on { opacity: 1; }
-.bar .pill { height: 40px; box-sizing: border-box; padding: 0 15px; }
+.bar .pill { height: 44px; box-sizing: border-box; padding: 0 15px; }
 .bar.on .pill { pointer-events: auto; }
-.bar.monitor .pill { background: rgba(9, 13, 20, .82); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); }
-.bar.demo .pill, .bar.mic .pill { background: rgba(255, 255, 255, .72); color: #17152b; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .9), 0 2px 10px rgba(40, 30, 110, .1); }
+.bar .pill { background: rgba(9, 13, 20, .82); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); }
+.bar.light .pill { background: rgba(255, 255, 255, .72); color: #17152b; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .9), 0 2px 10px rgba(40, 30, 110, .1); }
 @media (hover: hover) { .bar .pill:hover { background: #fff; color: #0b0b12; } }
 a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; border-radius: 4px; }
 .debug { position: fixed; left: 8px; bottom: 8px; z-index: 99; padding: 4px 8px; font: 600 12px/1.4 var(--mono); color: #0f0; background: #000; pointer-events: none; }
 
 /* ---- html.mobile: a coarse pointer in portrait (src/mobile.ts) — the desert is a carousel, one computer centred ---- */
-.mobile .desert-text { left: calc(50% - 43vw); width: 86vw; height: 100%; font-size: 16px; }   /* about the viewport's centre: the scene may be laid out wider than the screen */
-.mobile .h-name { position: absolute; left: 0; right: 0; top: calc(var(--st) + 8px); margin: 0; text-align: center; font-size: 17px; font-weight: 600; line-height: 44px; letter-spacing: -.01em; }   /* the title of the top row, between Back and GitHub */
-/* one project at a time, read from the top: its name in the sky (MARKS in Desert.tsx), its computer, what it is, where to go */
-.h-one { position: absolute; left: 0; right: 0; bottom: calc(26px + var(--sb)); text-align: center; }
-.h-one > * { opacity: var(--near, 0); }
-.h-one p { margin: 0; font-weight: 500; line-height: 20px; } .h-one .h-links { justify-content: center; margin-top: 9px; } .h-one:not(.on) a { pointer-events: none; }
-.h-one p:first-child { text-shadow: 0 1px 2px rgba(50, 8, 0, .7), 0 0 14px rgba(50, 8, 0, .7); }
+.mobile .h-name { top: calc(var(--st) + 8px); font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+.mobile .h-one { bottom: calc(26px + var(--sb)); } .mobile .h-one > div { max-width: 86vw; }
 @media (max-height: 600px) { .mobile .dots { display: none; } .mobile .h-one { bottom: calc(8px + var(--sb)); } }   /* a short phone: the text must clear the keyboard */
-.h-one .pill { background: rgba(5, 6, 12, .72); }   /* on the bright sand: dark, like the others */
 .mobile .links { top: calc(8px + var(--st)); right: 16px; }
-.mobile .back { left: 16px; bottom: auto; top: calc(8px + var(--st)); }
+.mobile .back { left: 16px; top: calc(8px + var(--st)); }
 .mobile .bar { inset: calc(14px + var(--st)) 8px auto; }
 .mobile .bar .pill, .mobile .back, .mobile .links.small .pill { box-sizing: border-box; width: 44px; height: 44px; padding: 0; justify-content: center; }   /* the picture alone */
 .mobile .bar .pill svg, .mobile .back svg, .mobile .links.small svg { width: 18px; height: 18px; margin: 0; }
@@ -223,15 +226,17 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-
 .dots span { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.28); transition: background .3s ease; }
 .dots span.on { background: #fff; }
 /* a glass at rest is ~150 px wide on a phone: the paragraph and hint wait for the dive to enlarge it (.narrow, Desert.tsx) */
-.mobile .cv-text, .mobile .cv-hint { transition: opacity .3s ease; }
+.cv-text, .cv-hint { transition: opacity .3s ease; }
 .cover.narrow .cv-text, .cover.narrow .cv-hint { opacity: 0; }
 .mobile .cv-text { font-size: calc(.047 * var(--W)); } .mobile .cv-hint { font-size: calc(.042 * var(--W)); }
 /* at rest the name stands in the sky, so the screen says only what the project does; the full cover comes with the dive */
-.mobile .cover.narrow .cv-mark, .mobile .cover.narrow .cv-pill { display: none; }
-.mobile .cover.narrow .cv-sub { margin: 0; font-size: calc(.05 * var(--W)); font-weight: 700; letter-spacing: .16em; }
-.mobile .cover.narrow .cv-tag { margin-top: .5em; max-width: none; font-size: calc(.112 * var(--W)); line-height: 1.08; letter-spacing: -.02em; }
-.mobile .cover.s3.narrow .cv-tag { margin-top: 0; font-size: calc(.098 * var(--W)); }
-.mobile .cover .cv-body { animation: cover-in .35s ease-out; } .mobile .cover.narrow .cv-body { animation-name: cover-out; }
+.cover.narrow .cv-mark, .cover.narrow .cv-pill { display: none; }
+.cover.narrow .cv-sub { margin: 0; font-size: calc(.05 * var(--W)); font-weight: 700; letter-spacing: .16em; }
+.cover.narrow .cv-tag { margin-top: .5em; max-width: none; font-size: calc(.112 * var(--W)); line-height: 1.08; letter-spacing: -.02em; }
+.cover.mic.narrow .cv-tag { margin-top: 0; font-size: calc(.098 * var(--W)); }
+.cover.two.narrow .cv-sub { font: 700 calc(.15 * var(--W))/1 var(--sans); letter-spacing: -.03em; text-transform: none; }
+.mobile .cover.two.narrow:not([data-locked]) .cv-tag { display: none; } .mobile .cover.two.narrow:not([data-locked]) .cv-sub { font-size: calc(.2 * var(--W)); }
+.cover .cv-body { animation: cover-in .35s ease-out; } .cover.narrow .cv-body { animation-name: cover-out; }
 @keyframes cover-in { from { opacity: 0; } } @keyframes cover-out { from { opacity: 0; } }
 
 /* a control answers the press itself, not the release */

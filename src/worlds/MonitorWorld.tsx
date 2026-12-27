@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { PASS, keepRoom, relayEsc, useIframe, type Feed } from './shared'
 
-// The Engram monitor. The S1 pane in front of it is opaque, so the page loads unseen (`early`: at rest in the desert; else on
+// The Engram monitor. The pane in front of it is opaque, so the page loads unseen (`early`: at rest in the desert; else on
 // the cover) and then holds still: it draws only from the moment the pane starts to clear. Once loaded it stays, so a second visit is instant.
 export function MonitorWorld({ onFrame, early, arrived }: { onFrame: Feed; early: boolean; arrived: boolean }) {
   const [near, setMount] = useState(false), mount = near || early

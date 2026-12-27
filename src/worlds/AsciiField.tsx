@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { smooth } from '../dive/math'
 import { PASS, type Feed } from './shared'
 
-// The monitor cover's background: a live purple→cyan character field on the S1 pane. A viewport-sized WebGL2 canvas in the
+// The monitor cover's background: a live purple→cyan character field on its pane. A viewport-sized WebGL2 canvas in the
 // slot (so the slot's clip gives it the glass, and its cells are screen-space: crisp at any zoom), drawn only inside the
 // glass's bounding box. Two passes: a cell-resolution pre-pass (domain-warped fbm → luminance, vignetted so the centre is
 // calm, sparse flicker, rare white sparks), then a glyph pass sampling a JetBrains Mono atlas per screen cell. The veil
