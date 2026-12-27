@@ -21,7 +21,11 @@ export function DiveScene({ dive, overlays = [], before, children, className = '
         el.style.transform = e.getOverlayMatrix(id)
         const [w, h] = e.getOverlaySlot(id), ws = `${w}px`, hs = `${h}px`   // the slot's own layout box (see DiveEngine.getOverlaySlot); its content lays out in it
         if (el.style.width !== ws) el.style.width = ws
-        if (el.style.height !== hs) el.style.height = hs
+        if (el.style.height !== hs) {
+          el.style.height = hs
+          // a glass taller than the screen: what stands at the scene's top and bottom keeps its place on the screen (--st, --sb: index.css)
+          const more = (h - e.size[1]) / 2; for (const k of ['--st', '--sb']) if (more > 0.5) el.style.setProperty(k, `${more}px`); else el.style.removeProperty(k)
+        }
       }
     }
   }), [dive.onFrame]) // eslint-disable-line react-hooks/exhaustive-deps

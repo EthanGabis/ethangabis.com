@@ -323,10 +323,11 @@ export class DiveEngine {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); this.mipOn = false   // a fresh buffer has no mips yet
     const cov = this.cov
     // the composition belongs to the part between a phone browser's bars; the painting also goes on behind them
-    const { top, bottom } = BLEED, vis = this.vh - top - bottom, box = vis + (this.cfg.cover === 'all' ? bottom : 0)
-    // On a phone the height decides. A scene still nested on another's glass is laid out wider than the screen, and must have
-    // the same size there as the moment it becomes the screen, or it jumps.
-    cov.dh = MOBILE ? Math.max(this.vw / this.imgAspect, box * this.over) : Math.max(this.vw / this.imgAspect, box) * this.over
+    // A scene still nested on another's glass has a layout of the glass's own shape, wider or taller than the screen. It is composed for
+    // the screen in the middle of that, and goes on around it, so it has the same size as the moment it becomes the screen.
+    const more = Math.max(0, this.vh - BLEED.top - BLEED.bottom - innerHeight) / 2, top = BLEED.top + more, bottom = BLEED.bottom + more
+    const vis = this.vh - top - bottom, box = vis + (this.cfg.cover === 'all' ? bottom : 0)
+    cov.dh = MOBILE ? Math.max(this.vw / this.imgAspect, box * this.over) : Math.max(Math.min(this.vw, innerWidth) / this.imgAspect, box) * this.over
     cov.dw = cov.dh * this.imgAspect
     cov.ox = (this.vw - cov.dw) / 2; cov.oy = top + (box - cov.dh) / 2 - (this.cfg.lift ?? 0) * cov.dh
     const Q = this.focus.quad
@@ -336,11 +337,12 @@ export class DiveEngine {
     this.srcRect = basisToPoints([[0, 0], [this.vw, 0], [this.vw, this.vh], [0, this.vh]])
     const portrait = this.vw < this.vh
     for (const t of this.targets) {
-      // where the glass straightens to. Portrait: a rect of the glass's OWN aspect covering the viewport (its sides overflow —
-      // you dive into the middle of the screen), so nothing is ever squeezed. Landscape: the viewport itself (the glass aspect
-      // ≈ the viewport's; the mild stretch is the look).
+      // where the glass straightens to: a rect of the glass's OWN aspect covering the viewport (its sides, or its top and bottom,
+      // overflow — you dive into the middle of the screen), so nothing is ever squeezed. A glass with a page and a cover in landscape:
+      // the viewport itself (the page is not mapped onto the glass, and the cover keeps its own shape).
       const q = t.quad, gw = (q[1][0] - q[0][0] + q[2][0] - q[3][0]) / 2 * cov.dw, gh = (q[3][1] - q[0][1] + q[2][1] - q[1][1]) / 2 * cov.dh
-      const w = portrait ? Math.max(this.vw, this.vh * gw / gh) : this.vw, h = portrait ? w * gh / gw : this.vh, x0 = (this.vw - w) / 2, y0 = (this.vh - h) / 2
+      const own = portrait || !t.coverSize
+      const w = own ? Math.max(this.vw, this.vh * gw / gh) : this.vw, h = own ? w * gh / gw : this.vh, x0 = (this.vw - w) / 2, y0 = (this.vh - h) / 2
       t.R = [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]]; t.Rsrc = basisToPoints([[0, 0], [w, 0], [w, h], [0, h]])
       if (t.coverSize) {   // where the cover's type box straightens to: the largest centered rect of its own aspect INSIDE the viewport (readable)
         const [cw, ch] = t.coverSize, k = Math.min(this.vw / cw, vis / ch), cx0 = (this.vw - cw * k) / 2, cy0 = top + (vis - ch * k) / 2

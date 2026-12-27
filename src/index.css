@@ -104,7 +104,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .hole-world.behind { visibility: hidden; }
 .hole-world.demo { background: #f1f0fb; }   /* the demo's own ground, also behind the row that the bar will take */
 .world-vp { position: absolute; left: 18.75%; top: 18.75%; width: 62.5%; height: 62.5%; }
-.mobile .world-vp { left: calc(50% - 50vw); width: 100vw; }   /* a phone's slot is wider than the screen until the arrival: the pages inside must not be laid out twice */
+/* the slot is wider or taller than the screen until the arrival: the pages inside must not be laid out twice */
+.world-vp { left: calc(50% - 50vw); width: 100vw; }
+html:not(.mobile) .world-vp { top: calc(50% - 50vh); height: 100vh; }
 /* the monitor cover's character field (AsciiField): viewport-sized in the slot, so the clip gives it the glass and its cells stay screen-space */
 .field { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; will-change: opacity, filter; }
 /* the Mic hero fills the 160% box (white beyond the mesh, as above the site's header); its 200vh mesh is mounted 60vh down so the
@@ -223,7 +225,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-
 .mobile .bar .pill svg, .mobile .back svg, .mobile .links.small svg { width: 18px; height: 18px; margin: 0; }
 .mobile .bar .pill span, .mobile .back span, .mobile .links.small span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 /* a very wide window crops the sand away: the line would lie on a keyboard */
-@media (min-aspect-ratio: 19/10) { .h-one { bottom: 10px; } }
+@media (min-aspect-ratio: 19/10) { .h-one { bottom: calc(10px + var(--sb)); } }
 @media (min-aspect-ratio: 22/10) { .h-one p:not(.h-links) { display: none; } }
 /* the carousel chrome: the chevrons stand beside the links, clear of every screen and its text (the sides of a phone move the row too) */
 html { -webkit-tap-highlight-color: transparent; }   /* the whole scene is one button: the browser would tint the full page at each tap */

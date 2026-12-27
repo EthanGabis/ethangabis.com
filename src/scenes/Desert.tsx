@@ -191,7 +191,7 @@ export function Desert({ dive, active, lit, around, mobile, onState }: { dive: D
     set(); addEventListener('resize', set); return () => removeEventListener('resize', set)
   }, [mobile, dive.shown]) // eslint-disable-line react-hooks/exhaustive-deps
   // Where one stop fills the screen, a name comes up from behind the dunes when its computer arrives, goes down when it leaves, and
-  // takes the style of the computer in the middle. Where several are in view the names stand still in the sky.
+  // takes the style of the computer in the middle. Where several are in view they all come up with the zoom, and then stand still.
   const showNames = (now?: boolean) => {
     const mine = goal.current < 0 ? 0 : seat(st.current.target).stop
     dive.engine.current?.showNames(i => wide() || i === mine, now || wide())
@@ -227,7 +227,7 @@ export function Desert({ dive, active, lit, around, mobile, onState }: { dive: D
     const e = dive.engine.current; if (!e || here.current) return
     const home = panAt(places(), startOf(vis())), k = smooth(0.45, 1, p), xs = quad.map(q => warp(H, q)[0]), l = Math.max(xs[0], xs[3]), r = Math.min(xs[1], xs[2])
     const seen: [number, number] = k > 0 ? [clamp(-l / (r - l) - 0.06, 0, 1), clamp((innerWidth - l) / (r - l) + 0.06, 0, 1)] : [0, 1]
-    e.approach(REDUCED || wide() ? 1 : smooth(0.48, 0.96, p), home + (left.current - home) * k, seen)
+    e.approach(REDUCED ? 1 : smooth(0.48, 0.96, p), home + (left.current - home) * k, seen)
     if (p < 0.48) plainName()   // behind the dunes: the next time it comes up as the project's own
     if (p > 0) return
     dive.rest(); left.current = home   // back at the start: the first one is next again
