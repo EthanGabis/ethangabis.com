@@ -122,26 +122,31 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .weather { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }   /* the chimney plume and the birds, between the painting and the monitor's slot */
 .scan { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,.08) 0 1px, transparent 1px 3px); }
 
-/* a project without a style of its own: its two colours in the dark */
-.pane { background: radial-gradient(70% 80% at 100% 0%, color-mix(in srgb, var(--b) 80%, transparent), transparent), radial-gradient(60% 60% at 0% 110%, color-mix(in srgb, var(--a) 45%, transparent), transparent), #0a0a18; }
-.cv-mark, .cv-sub, .cv-hint { color: var(--a); }
-/* the pane: frosted glass mapped onto the whole glass quad at every p (edge to edge; the slot's clip gives it the CRT corners) */
-.pane { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; will-change: transform, opacity, filter; }
-.pane.monitor { background: #05060f; }   /* opaque: the field draws on it, nothing of the monitor shows before the pass */
-.pane.demo {   /* the demo's palette (BASE_PALETTE in its fluid-background.js), strongest away from the words; its live fluid moves underneath */
+/* the pane: mapped onto the whole glass quad at every p (edge to edge; the slot's clip gives it the CRT corners). Its colours are
+   on the layer inside, which drifts slowly on every computer while it is on. Default: the project's two colours in the dark. */
+.pane { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; pointer-events: none; will-change: transform, opacity, filter; background: #0a0a18; }
+.pane i { position: absolute; inset: -20%; animation: drift 9s ease-in-out infinite alternate paused;
+  background: radial-gradient(60% 65% at 86% 14%, color-mix(in srgb, var(--b) 85%, transparent), transparent), radial-gradient(55% 55% at 14% 92%, color-mix(in srgb, var(--a) 50%, transparent), transparent); }
+.pane[data-phase=on] i { animation-play-state: running; }
+@keyframes drift { from { transform: translate(-7%, 6%) rotate(-5deg); } to { transform: translate(7%, -6%) rotate(5deg); } }
+.pane.monitor { background: #05060f; } .pane.monitor i { display: none; }   /* its drift is the character field (AsciiField) */
+.pane.demo { background: rgba(240, 240, 255, .4); backdrop-filter: blur(10px) saturate(190%); -webkit-backdrop-filter: blur(10px) saturate(190%); }
+.pane.demo i {   /* the demo's palette (BASE_PALETTE in its fluid-background.js), strongest away from the words; its live fluid moves underneath */
   background:
-    radial-gradient(60% 75% at 100% 0%, rgba(0, 214, 200, .95), transparent),
-    radial-gradient(62% 72% at 100% 78%, rgba(158, 128, 255, .95), transparent),
-    radial-gradient(75% 55% at 42% 112%, rgba(52, 208, 240, .95), transparent),
-    radial-gradient(50% 60% at 0% 0%, rgba(196, 164, 255, .8), transparent),
-    rgba(240, 240, 255, .4);
-  backdrop-filter: blur(10px) saturate(190%); -webkit-backdrop-filter: blur(10px) saturate(190%);
+    radial-gradient(48% 60% at 86% 14%, rgba(0, 214, 200, .95), transparent),
+    radial-gradient(50% 58% at 86% 72%, rgba(158, 128, 255, .95), transparent),
+    radial-gradient(60% 44% at 44% 94%, rgba(52, 208, 240, .95), transparent),
+    radial-gradient(42% 50% at 14% 14%, rgba(196, 164, 255, .8), transparent);
 }
+.mobile .pane.demo { background: #f1f0fb; backdrop-filter: none; -webkit-backdrop-filter: none; }   /* a phone does not blur a live page behind it: the same colours, painted */
 /* the real hero in small, opaque: the glass at rest is too small a window on the full-size one. It hangs low, so the words are
-   on its white, and rises to its place in the full-size hero behind it (--k: 0 → 1) as they fade. */
-.pane.mic { --low: .4; background: #fff url(/mic/hero.webp) 0 calc(var(--low) * (1 - var(--k, 0)) * var(--H)) / 100% 100% no-repeat; }
-.mobile .pane.mic { --low: .5; }
-.mobile .pane.demo { background-color: #f1f0fb; backdrop-filter: none; -webkit-backdrop-filter: none; }   /* a phone does not blur a live page behind it: the same colours, painted */
+   on its white, and rises to its place in the full-size hero behind it (--k: 0 → 1) as they fade; its drift ends there too. */
+.pane.mic { --low: .57; background: #fff; }
+.pane.mic i { inset: 0; background: url(/mic/hero.webp) 0 0 / 100% 100% no-repeat; animation-name: drift-mic; }
+@keyframes drift-mic {
+  from { transform: translate(calc(-9% * (1 - var(--k, 0))), calc((var(--low) * 100% + 4%) * (1 - var(--k, 0)))) scaleX(calc(1 + .24 * (1 - var(--k, 0)))); }
+  to { transform: translate(calc(9% * (1 - var(--k, 0))), calc((var(--low) * 100% - 4%) * (1 - var(--k, 0)))) scaleX(calc(1 + .24 * (1 - var(--k, 0)))); }
+}
 
 /* the cover: one left-aligned editorial grid in the glass's own box (--W: its width, set by Desert.tsx), type in fractions
    of W: wordmark row, tagline (≤ 2 lines), paragraph (≤ 3 lines), hint pinned bottom-left. Over the pane. */
@@ -151,6 +156,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   display: flex; flex-direction: column;   /* the hint is pushed to the bottom by margin, never pinned over the paragraph */
 }
 .cv-body { display: flex; flex-direction: column; align-items: flex-start; }
+.cv-mark, .cv-sub, .cv-hint { color: var(--a); }
 .cv-mark { font: 700 calc(.16 * var(--W))/1 var(--sans); letter-spacing: -.03em; }
 .cv-sub { text-transform: uppercase; margin-top: .3em; font: 500 calc(.026 * var(--W))/1 var(--mono); letter-spacing: .28em; }
 .cv-tag { margin-top: .45em; max-width: calc(.78 * var(--W)); font: 600 calc(.062 * var(--W))/1.1 var(--sans); color: #fff; text-wrap: balance; }   /* .6em: 3 paragraph lines + the hint fit the box */
@@ -163,13 +169,10 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .cover.demo .cv-mark, .cover.demo .cv-tag { color: #1a1a2e; }
 .cover.demo .cv-sub, .cover.demo .cv-hint { color: #4a2fd0; }
 .cover.demo .cv-text { color: #2b2b47; }
-/* mic: its own hero in small — everything centred, blue title and slate text on the white, the way in as the site's own button */
-.cover.mic { align-items: center; text-align: center; padding-top: calc(.07 * var(--W)); }
-.cover.mic .cv-body { align-items: center; margin-bottom: calc(.045 * var(--W)); }
-.cover.mic .cv-pill { box-sizing: border-box; justify-content: center; width: calc(.3 * var(--W)); font-size: calc(.1 * var(--W)); line-height: 1; padding: .2em 0; pointer-events: auto; }
-.cover.mic .cv-tag { margin-top: .6em; font-size: calc(.056 * var(--W)); max-width: calc(.8 * var(--W)); color: #1d4ed8; }
-.cover.mic .cv-text { color: #475569; text-wrap: balance; max-width: calc(.74 * var(--W)); }
-.cover.mic .cv-hint { padding: .8em 1.5em; border-radius: 999px; background: linear-gradient(100deg, #2563eb, #1e2a5e); color: #fff; }
+/* mic: blue and slate on the white of its hero */
+.cover.mic .cv-mark, .cover.mic .cv-sub, .cover.mic .cv-hint { color: #2563eb; }
+.cover.mic .cv-tag { color: #1e2a5e; }
+.cover.mic .cv-text { color: #475569; }
 
 /* an opened world: a full-screen in-app iframe; the pill rides above it */
 .site { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: var(--ground); z-index: 3; }
@@ -206,18 +209,21 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-
 /* ---- html.mobile: a coarse pointer in portrait (src/mobile.ts) — the desert is a carousel, one computer centred ---- */
 .mobile .h-name { top: calc(var(--st) + 8px); font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
 .mobile .h-one { bottom: calc(26px + var(--sb)); } .mobile .h-one > div { max-width: 86vw; }
-@media (max-height: 600px) { .mobile .dots { display: none; } .mobile .h-one { bottom: calc(8px + var(--sb)); } }   /* a short phone: the text must clear the keyboard */
+@media (max-height: 600px) { .mobile .dots { display: none; } .mobile .chev { bottom: calc(-5px + var(--sb)); } .mobile .h-one { bottom: calc(8px + var(--sb)); } }   /* a short phone: the text must clear the keyboard */
 .mobile .links { top: calc(8px + var(--st)); right: 16px; }
 .mobile .back { left: 16px; top: calc(8px + var(--st)); }
 .mobile .bar { inset: calc(14px + var(--st)) 8px auto; }
 .mobile .bar .pill, .mobile .back, .mobile .links.small .pill { box-sizing: border-box; width: 44px; height: 44px; padding: 0; justify-content: center; }   /* the picture alone */
 .mobile .bar .pill svg, .mobile .back svg, .mobile .links.small svg { width: 18px; height: 18px; margin: 0; }
 .mobile .bar .pill span, .mobile .back span, .mobile .links.small span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-/* the carousel chrome: chevrons at a fixed height level with the computers (the crop is by height, so 60% is the screens'
-   row on any portrait phone — they never jump between machines), dots at the bottom; all fade with the dive */
+/* a very wide window crops the sand away: the line would lie on a keyboard */
+@media (min-aspect-ratio: 19/10) { .h-one { bottom: 10px; } }
+@media (min-aspect-ratio: 22/10) { .h-one p:not(.h-links) { display: none; } }
+/* the carousel chrome: the chevrons stand beside the links, clear of every screen and its text (the sides of a phone move the row too) */
+html { -webkit-tap-highlight-color: transparent; }   /* the whole scene is one button: the browser would tint the full page at each tap */
 .carousel { position: absolute; inset: 0; pointer-events: none; z-index: 2; will-change: opacity; }
 .chev {
-  position: absolute; top: 60%; width: 60px; height: 60px; margin-top: -30px; display: grid; place-items: center; pointer-events: auto;
+  position: absolute; bottom: calc(13px + var(--sb)); width: 60px; height: 60px; display: grid; place-items: center; pointer-events: auto;
   font: 300 52px/1 var(--display); color: rgba(255,255,255,.7); text-shadow: 0 1px 10px rgba(0,0,0,.7); transition: color .3s ease;
 }
 .chev.l { left: calc(50% - 50vw + 2px + env(safe-area-inset-left)); } .chev.r { right: calc(50% - 50vw + 2px + env(safe-area-inset-right)); }
@@ -228,16 +234,20 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-
 /* a glass at rest is ~150 px wide on a phone: the paragraph and hint wait for the dive to enlarge it (.narrow, Desert.tsx) */
 .cv-text, .cv-hint { transition: opacity .3s ease; }
 .cover.narrow .cv-text, .cover.narrow .cv-hint { opacity: 0; }
-.mobile .cv-text { font-size: calc(.047 * var(--W)); } .mobile .cv-hint { font-size: calc(.042 * var(--W)); }
-/* at rest the name stands in the sky, so the screen says only what the project does; the full cover comes with the dive */
-.cover.narrow .cv-mark, .cover.narrow .cv-pill { display: none; }
-.cover.narrow .cv-sub { margin: 0; font-size: calc(.05 * var(--W)); font-weight: 700; letter-spacing: .16em; }
-.cover.narrow .cv-tag { margin-top: .5em; max-width: none; font-size: calc(.112 * var(--W)); line-height: 1.08; letter-spacing: -.02em; }
-.cover.mic.narrow .cv-tag { margin-top: 0; font-size: calc(.098 * var(--W)); }
-.cover.two.narrow .cv-sub { font: 700 calc(.15 * var(--W))/1 var(--sans); letter-spacing: -.03em; text-transform: none; }
-.mobile .cover.two.narrow:not([data-locked]) .cv-tag { display: none; } .mobile .cover.two.narrow:not([data-locked]) .cv-sub { font-size: calc(.2 * var(--W)); }
-.cover .cv-body { animation: cover-in .35s ease-out; } .cover.narrow .cv-body { animation-name: cover-out; }
-@keyframes cover-in { from { opacity: 0; } } @keyframes cover-out { from { opacity: 0; } }
+.mobile .cv-sub { font-size: calc(.034 * var(--W)); } .mobile .cv-text { font-size: calc(.047 * var(--W)); } .mobile .cv-hint { font-size: calc(.042 * var(--W)); }
+/* at rest the name stands in the sky, so every screen says what opens there and what it does; the full cover comes with the dive */
+.cover.narrow { padding: calc(.09 * var(--W)); }
+.cover.narrow .cv-mark { display: none; }
+.cover.narrow .cv-sub { margin: 0; font: 700 calc(.15 * var(--W))/1 var(--sans); letter-spacing: -.03em; text-transform: none; }
+.cover.narrow .cv-tag { margin-top: .45em; max-width: none; font-size: calc(.108 * var(--W)); line-height: 1.08; letter-spacing: -.02em; }
+/* the words rise one line after the other, on every screen: when it switches on, and when the full cover takes over or leaves */
+.cover[data-phase=on] :is(.cv-body > *, .cv-hint) { animation: rise .42s calc(var(--n) * 55ms) cubic-bezier(.2, .8, .2, 1) backwards; }
+/* .turned: the zoom swaps the two sets of words, so the second one is there at once: an empty screen would show between them */
+.cover.narrow[data-phase=on] .cv-body > * { animation-name: rise-far; animation-delay: calc(var(--on) + 60ms + var(--n) * 70ms); }
+.cover.turned[data-phase=on] :is(.cv-body > *, .cv-hint) { animation-duration: .24s; animation-delay: calc((var(--n) - 3) * 30ms); }
+.cv-mark { --n: 0; } .cv-sub { --n: 1; } .cv-tag { --n: 2; } .cv-text { --n: 3; } .cv-hint { --n: 4; }
+@keyframes rise { from { opacity: 0; transform: translateY(.4em); } } @keyframes rise-far { from { opacity: 0; transform: translateY(.4em); } }
+.reduced .pane i, .reduced .cover :is(.cv-body > *, .cv-hint) { animation: none !important; }
 
 /* a control answers the press itself, not the release */
 .pill, .back, .chev { scale: 1; }

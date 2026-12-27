@@ -7,7 +7,7 @@ import { centroid, inBox, inQuad, place } from '../dive/hit'
 import type { Dive } from '../dive/useDive'
 import { BLEED } from '../bleed'
 import { MOBILE, art } from '../mobile'
-import { defaultWorld, PROJECTS } from '../projects'
+import { labelOf, defaultWorld, PROJECTS } from '../projects'
 import { REDUCED } from '../reduced'
 import { scroll, type Slide } from '../scroll'
 import { AsciiField } from '../worlds/AsciiField'
@@ -44,7 +44,8 @@ export const DESERT: DiveConfig = {
   marks: { fonts: ['700 40px "Instrument Sans"', '600 40px "JetBrains Mono"'], words: NAMES, stops: PROJECTS.length, gap: GAP, pan: FAR, follow },
 }
 
-// The covers: wordmark row, tagline (≤ 2 lines), paragraph (≤ 3 lines at 34ch), hint — one left-aligned grid (index.css .cover).
+// The covers: one left-aligned grid for every computer (index.css .cover). At rest a title and a sentence; up close the name, the
+// title, the sentence, the paragraph and the way in. A computer brings its colours and its background, never a layout of its own.
 // The machines wake together, with a slight ripple left to right, and switch off with the same ripple the other way.
 // `backwards`/`forwards` fills hold each screen in its previous state until its turn.
 const ripple = (stop: number) => Math.min(stop, 4) * 60   // ms: far shorter than the opening itself (340 ms), so it is one event with a ripple
@@ -57,7 +58,7 @@ const SELECT_BELOW = 0.03 // target switches only at rest: zoom is about the foc
 const parked = (p: number) => Math.abs(p - PASS[0]) < 0.02
 const coverOf = (id: string) => document.querySelector(`.cover.${id}`)
 const ZONE = 0.24   // where a stop fills the screen: a tap this near to either edge goes to the next one
-// a glass smaller than this shows only its sentence, because the name stands in the sky; the rest comes as the dive enlarges it
+// a glass smaller than this shows only its title and sentence, because the name stands in the sky; the rest comes as the dive enlarges it
 const small = (w: number) => w < Math.max(260, innerWidth * 0.2)
 const FLICK = 120   // px/s: a finger faster than this goes the way it moves, however short the drag
 
@@ -66,7 +67,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), h
 // A screen: a full-size world that never scales (it translates with the glass, so its center is behind the glass at rest and
 // the site fills the screen at p=1; slightly dimmed at rest), the frosted pane mapped onto the whole glass, the cover's type
 // box mapped onto it (the focus straightens it to its own aspect), fixed-pitch scanlines.
-function Screen({ s: { id, c, project, two, size: [w, h], stop }, dive, onFrame, arrived, powered, covered, chosen, locked, diving, children }: { s: Seat; locked: boolean; dive: Dive; onFrame: Feed; arrived: boolean; powered: boolean; covered: boolean; chosen: boolean; diving: boolean; children: ReactNode }) {
+function Screen({ s: { id, c, project, size: [w, h], stop }, dive, onFrame, arrived, powered, covered, chosen, diving, children }: { s: Seat; dive: Dive; onFrame: Feed; arrived: boolean; powered: boolean; covered: boolean; chosen: boolean; diving: boolean; children: ReactNode }) {
   const world = useRef<HTMLDivElement>(null), pane = useRef<HTMLDivElement>(null), cov = useRef<HTMLDivElement>(null), scan = useRef<HTMLDivElement>(null)
   const crt = useRef<HTMLDivElement>(null)
   // dark → on → off → on …: the first state is dark with no animation (the machines start switched off), and every change
@@ -76,7 +77,7 @@ function Screen({ s: { id, c, project, two, size: [w, h], stop }, dive, onFrame,
   useEffect(() => { if (open) return; if (!chosen) return setRipe(false); const t = setTimeout(() => setRipe(true), RIPE_MS); return () => clearTimeout(t) }, [open, chosen])
   const [phase, setPhase] = useState<'dark' | 'on' | 'off'>('dark')
   const seen = useRef(false)
-  useEffect(() => { if (powered) { seen.current = true; setPhase('on') } else setPhase(seen.current ? 'off' : 'dark') }, [powered])
+  useEffect(() => { cov.current!.classList.remove('turned'); if (powered) { seen.current = true; setPhase('on') } else setPhase(seen.current ? 'off' : 'dark') }, [powered])
   const narrow = useRef(false)
   useEffect(() => onFrame(({ p, at, box }) => {
     const e = dive.engine.current!
@@ -93,15 +94,15 @@ function Screen({ s: { id, c, project, two, size: [w, h], stop }, dive, onFrame,
     crt.current!.style.transform = e.getPaneMatrix(id)   // the dark screen sits exactly on the glass, like the pane
     scan.current!.style.opacity = String((1 - k) * (1 - 0.75 * smooth(0.4, 0.8, p)))   // a screen's lines from a distance, a readable page up close
     const n = small(box[2] - box[0])
-    if (n !== narrow.current) { narrow.current = n; cov.current!.classList.toggle('narrow', n) }
+    if (n !== narrow.current) { if (p > 0) cov.current!.classList.add('turned'); narrow.current = n; cov.current!.classList.toggle('narrow', n) }
   }), [onFrame]) // eslint-disable-line react-hooks/exhaustive-deps
-  const [a, b] = project.colors, look = { width: w, height: h, '--W': `${w}px`, '--H': `${h}px`, '--a': a, '--b': b } as CSSProperties
+  const [a, b] = project.colors, look = { width: w, height: h, '--W': `${w}px`, '--H': `${h}px`, '--a': a, '--b': b, '--on': `${ripple(stop)}ms` } as CSSProperties
   return <>
     <div ref={world} className={`hole-world ${id} ${!powered ? 'unlit' : ripe || (chosen && diving) ? '' : 'behind'}`} style={{ pointerEvents: arrived ? 'auto' : 'none' }} inert={!arrived}><div className="world-vp">{children}</div></div>
-    <div ref={pane} className={`pane ${id}`} style={look} />
+    <div ref={pane} className={`pane ${id}`} data-phase={phase} style={look}><i /></div>
     {id === 'monitor' && <AsciiField onFrame={onFrame} on={powered && !covered} />}
-    <div ref={cov} className={`cover ${id} ${two ? 'two' : ''}`} data-locked={locked || undefined} style={look}>
-      <div className="cv-body">{c.logo ?? <><div className="cv-mark">{project.name}</div>{c.label && <div className="cv-sub">{c.label}</div>}</>}<div className="cv-tag">{c.tag}</div><p className="cv-text">{c.text}</p></div>
+    <div ref={cov} className={`cover ${id}`} data-phase={phase} style={look}>
+      <div className="cv-body"><div className="cv-mark">{c.logo ?? project.name}</div><div className="cv-sub">{labelOf(c)}</div><div className="cv-tag">{c.tag}</div><p className="cv-text">{c.text}</p></div>
       <div className="cv-hint">{REDUCED ? 'click to enter' : MOBILE ? 'tap to enter' : 'scroll ↓ to enter'}</div>
     </div>
     {/* the machine's screen: dark until you are inside the desert, then it powers on — a hairline snaps open to full height,
@@ -362,7 +363,7 @@ export function Desert({ dive, active, lit, around, mobile, onState }: { dive: D
     <DiveScene dive={dive} className="desert" inert={!active} style={{ pointerEvents: active ? 'auto' : 'none', cursor: mobile || hover || park ? 'pointer' : 'default' }}
       before={SEATS.map(({ id, project }) => <div key={id} className={`glow ${id}`} style={{ '--a': project.colors[0] } as CSSProperties} ref={el => { glows.current[id] = el }}><div className="glow-in" /></div>)}
       overlays={SEATS.map(s => { const { id, c, project } = s, mine = target === id
-        return { id, mode: 'reveal' as const, node: <Screen s={s} dive={dive} onFrame={feeds[id]} arrived={arrived && mine} powered={lit} covered={!mine && dive.p > 0.6} chosen={active && lit && mine} locked={mine && row.at >= 0} diving={dive.p >= 0.1}>
+        return { id, mode: 'reveal' as const, node: <Screen s={s} dive={dive} onFrame={feeds[id]} arrived={arrived && mine} powered={lit} covered={!mine && dive.p > 0.6} chosen={active && lit && mine} diving={dive.p >= 0.1}>
           {(c.world ?? defaultWorld(project))({ onFrame: feeds[id], arrived: arrived && mine, calm, awake: active && !MOBILE, diving: active && mine && dive.p > 0.1 })}</Screen> } })}>
       {SEATS.map(({ id, c, project }) => <button key={id} ref={el => { boxes.current[id] = el }} className="hit" tabIndex={active ? 0 : -1} onClick={() => go(id, id === st.current.target)} aria-label={`Enter ${project.name}${c.label ? ` ${c.label}` : ''}`} />)}
       {row.n > 1 && <div className="carousel" ref={el => { car.current = el; veil() }}>

@@ -20,9 +20,9 @@ import './mic/mic-background.css' // the MIC pill
 export type Link = { href: string; icon: 'github' | 'out' | 'page'; label: string }
 export interface Computer {
   id: string            // also its class name: .pane, .cover and .glow can have a style of their own in index.css
-  label?: string        // a project with two computers: which one this is
-  tag: string; text: string   // on its screen: one sentence, and the paragraph that appears up close
-  logo?: ReactNode      // in place of the name
+  label?: string        // the title on its screen: what opens there. Default: Website
+  tag: string; text: string   // under the title: one sentence (40 characters at most: three lines), and the paragraph that appears up close
+  logo?: ReactNode      // in place of the name, up close
   mark?: Mark['paint']  // the project's name in this computer's own style: it changes to that when this one is chosen
   light?: boolean       // a bright page: the floating buttons on it turn light
   live?: boolean        // its page moves behind the frosted pane while it stands in the desert (not on a phone)
@@ -57,8 +57,7 @@ export const PROJECTS: Project[] = [
     more: 'It chains four AI models for natural speech.',
     links: [{ href: MIC_URL, icon: 'out', label: 'hebrew-tts.com' }],
     computers: [
-      { id: 'mic', light: true, tag: 'Hebrew text‑to‑speech that knows the vowels.',
-        logo: <a className="glass-white-landing mic-pill cv-pill" href={MIC_URL} target="_blank" rel="noopener"><MicLogo /></a>,
+      { id: 'mic', light: true, tag: 'Hebrew speech that knows the vowels.', logo: <MicLogo />,
         text: 'Hebrew has no written vowels, so machines mispronounce it. Mic resolves each word’s sound. Wrong one? Click it, say it.',
         world: w => <MicWorld onFrame={w.onFrame} arrived={w.arrived} /> },
     ],
@@ -76,5 +75,6 @@ if (import.meta.env.DEV || import.meta.env.VITE_REPORT) {
   }
 }
 
+export const labelOf = (c: Computer) => c.label ?? 'Website'
 export const nameOf = (p: Project): Mark['paint'] => p.mark ?? plain(p.name, p.colors)
 export const defaultWorld = (p: Project) => (w: WorldProps) => <PageWorld project={p} arrived={w.arrived} />

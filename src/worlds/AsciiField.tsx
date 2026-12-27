@@ -21,7 +21,8 @@ void main(){
   vec2 w = vec2(fbm(q + t*0.05), fbm(q + vec2(5.2, 1.3) - t*0.035));
   float n = fbm(q + 1.7*w + vec2(t*0.02, -t*0.012));
   float d = length((cell + 0.5 - uGlass.xy) / uGlass.zw);
-  float L = clamp((n - 0.37) * 3.0, 0., 1.) * (0.65 + 0.35 * smoothstep(0.1, 0.9, d));   // the centre is calmer
+  float far = 1. - smoothstep(8., 24., uGlass.z);   // a small glass shows one or two features: enough of them must be lit
+  float L = clamp((n - mix(0.37, 0.27, far)) * 3.0, 0., 1.) * (0.65 + 0.35 * smoothstep(0.1, 0.9, d));   // the centre is calmer
   float fl = hash(cell + floor(t*5.) * 0.37);
   if (fl > 0.965) L = clamp(L + (fl - 0.965) * 12., 0., 1.);   // sparse flicker
   o = vec4(L, step(0.997, hash(cell * 1.7 + floor(t*2.) * 3.1)), 0., 1.); }`
@@ -77,11 +78,11 @@ export function AsciiField({ onFrame, on }: { onFrame: Feed; on: boolean }) {
       c.width = (c.clientWidth || innerWidth) * dpr; c.height = (c.clientHeight || innerHeight) * dpr; cx = Math.ceil(c.width / cw); cy = Math.ceil(c.height / ch)   // its own box: the slot may be laid out larger than the viewport
       gl.bindTexture(gl.TEXTURE_2D, rt); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, cx, cy, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
     }
-    fit(); addEventListener('resize', fit)
-    let lastDraw = 0
+    fit()
+    let lastDraw = 0, warm = false
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw)
-      const [x0, y0, x1, y1] = box; if (!live.current || k >= 1 || x1 <= x0 || y1 <= y0) return
+      const [x0, y0, x1, y1] = box; if ((!live.current && warm) || k >= 1 || x1 <= x0 || y1 <= y0) return
       if (now - lastDraw < 30) return   // the field drifts slowly: 30 fps shows all of it
       lastDraw = now
       const t = now / 1000, R = [x0 * dpr, c.height - y1 * dpr, x1 * dpr, c.height - y0 * dpr]   // device px, bottom-up
@@ -94,13 +95,19 @@ export function AsciiField({ onFrame, on }: { onFrame: Feed; on: boolean }) {
       gl.uniform4f(U(glyph, 'uRect'), R[0], R[1], R[2], R[3])
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     }
+    // one small picture now: the GPU builds a program at its first use, and that must not be when the screen switches on
+    box = [0, 0, 20, 20]; draw(1e4); cancelAnimationFrame(raf); box = [0, 0, 0, 0]; lastDraw = 0; warm = true
     raf = requestAnimationFrame(draw)
+    // the slot changes its size, around its centre, when the scene arrives, not only with the window. The glass has not moved on the
+    // screen, and the next frame of the scene may be some time away: the box moves with the slot, and is drawn before it is shown.
+    let was = [c.clientWidth, c.clientHeight]
+    const ro = new ResizeObserver(() => { const w = c.clientWidth, h = c.clientHeight, dx = (w - was[0]) / 2, dy = (h - was[1]) / 2; was = [w, h]; if (box[2] > 0) box = [box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy]; fit(); lastDraw = 0; cancelAnimationFrame(raf); draw(performance.now()) }); ro.observe(c)
     if (import.meta.env.DEV) (window as any).__field = (now: number) => { draw(now); cancelAnimationFrame(raf) }   // one frame by hand (timing, hidden tabs)
     const off = onFrame(f => {   // the glass bbox in viewport px; fades + blurs away with the pane through the pass
       box = [f.box[0] + f.at[0], f.box[1] + f.at[1], f.box[2] + f.at[0], f.box[3] + f.at[1]]
       k = smooth(PASS[0], PASS[1], f.p); c.style.opacity = String(1 - k); c.style.filter = k > 0 ? `blur(${14 * k}px)` : ''
     })
-    return () => { cancelAnimationFrame(raf); removeEventListener('resize', fit); off() }   // the context stays (a re-run reuses it; the screen never unmounts)
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); off() }   // the context stays (a re-run reuses it; the screen never unmounts)
   }, [onFrame])
   return <canvas ref={cv} className="field" />
 }

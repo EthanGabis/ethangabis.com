@@ -44,6 +44,8 @@ Add an entry to `PROJECTS` in [`src/projects.tsx`](src/projects.tsx):
 }
 ```
 
+Every screen has the same layout and the same movement: a title and the `tag`, then up close the name and the `text`. The title is the `label` of the computer, and “Website” without one. Keep the `tag` under 40 characters: it has three lines on the small screen.
+
 A project can have two computers, side by side. A computer can bring its own page (`world`) and its own style for the name (`mark`). In a development build, `?projects=8` fills the desert with stand-ins.
 
 ## Run it
