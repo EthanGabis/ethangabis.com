@@ -121,6 +121,7 @@ function Screen({ id, dive, onFrame, size: [w, h], arrived, mobile, powered, cov
     ws.filter = rest > 0.001 ? `brightness(${1 - 0.12 * rest})` : ''
     const ps = pane.current!.style
     ps.transform = e.getPaneMatrix(id); ps.filter = k > 0 ? `blur(${14 * k}px)` : ''; ps.opacity = String(1 - k)
+    if (id === 'S3') ps.setProperty('--k', String(kw))
     const cs = cov.current!.style
     cs.transform = `${e.getCoverMatrix(id)} translate(${w / 2}px, ${h / 2}px) scale(${1 + 0.25 * kw}) translate(${-w / 2}px, ${-h / 2}px)`
     cs.filter = ''; cs.opacity = String(1 - kw)
@@ -132,7 +133,7 @@ function Screen({ id, dive, onFrame, size: [w, h], arrived, mobile, powered, cov
   const c = COVERS[id]
   return <>
     <div ref={world} className={`hole-world ${id.toLowerCase()} ${powered ? '' : 'unlit'}`} style={{ pointerEvents: arrived ? 'auto' : 'none' }} inert={!arrived}><div className="world-vp">{children}</div></div>
-    <div ref={pane} className={`pane ${id.toLowerCase()}`} style={{ width: w, height: h }} />
+    <div ref={pane} className={`pane ${id.toLowerCase()}`} style={{ width: w, height: h, '--H': `${h}px` } as CSSProperties} />
     {id === 'S1' && <AsciiField onFrame={onFrame} on={powered && !covered} />}
     <div ref={cov} className={`cover ${id.toLowerCase()}`} style={{ width: w, height: h, '--W': `${w}px` } as CSSProperties}>
       <div className="cv-body">{c.logo}<div className="cv-tag">{c.tag}</div><p className="cv-text">{c.text}</p></div>
