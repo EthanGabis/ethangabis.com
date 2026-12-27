@@ -154,7 +154,7 @@ function Screen({ id, dive, onFrame, size: [w, h], arrived, mobile, powered, cov
   </>
 }
 
-export function Desert({ dive, active, mobile, onState }: { dive: Dive; active: boolean; mobile: boolean; onState: (s: { target: ScreenId; arrived: boolean }) => void }) {
+export function Desert({ dive, active, lit, mobile, onState }: { dive: Dive; active: boolean; lit: boolean; mobile: boolean; onState: (s: { target: ScreenId; arrived: boolean }) => void }) {
   const [target, setTargetState] = useState<ScreenId>('S2')
   const [hover, setHover] = useState<ScreenId | null>(null)
   // The demo compiles its own shaders, which blocks a frame or more. So it loads at the first moment when nothing moves (on a
@@ -192,6 +192,7 @@ export function Desert({ dive, active, mobile, onState }: { dive: Dive; active: 
   // a phone: the carousel. The target is the index; the crop slides so its glass sits at the screen's centre (the boot config
   // carries the first pan — this only follows changes). Steps come from the side zones, the chevrons and horizontal swipes.
   useEffect(() => { dive.engine.current?.setPan(mobile ? panTo(target) : 0, PAN_MS) }, [mobile, target]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { dive.engine.current?.raise(lit) }, [lit, dive.ready]) // eslint-disable-line react-hooks/exhaustive-deps
   const step = (d: number) => { const i = IDS.indexOf(st.current.target) + d; if (i >= 0 && i < IDS.length && (dive.engine.current?.progress ?? 0) < SELECT_BELOW) select(IDS[i]) }
   // the one click path — pointer or Enter/Space on a focused screen. It only ever moves the same scroll progress the wheel
   // moves, so straightening, DoF, covers and worlds behave identically; a wheel mid-tween cancels it and keeps the p it reached.
@@ -287,20 +288,20 @@ export function Desert({ dive, active, mobile, onState }: { dive: Dive; active: 
   return (
     <DiveScene dive={dive} className="desert" inert={!active} style={{ pointerEvents: active ? 'auto' : 'none', cursor: mobile || hover || park ? 'pointer' : 'default' }}
       before={IDS.map(id => <div key={id} className={`glow ${id.toLowerCase()}`} ref={el => { glows.current[id] = el }}><div className="glow-in" /></div>)}
-      overlays={IDS.map(id => ({ id, mode: 'reveal' as const, node: <Screen id={id} dive={dive} onFrame={feeds[id]} size={SIZE[id]} arrived={arrived && target === id} mobile={mobile} powered={active} covered={target !== id && dive.p > 0.6}>{worlds[id]}</Screen> }))}>
+      overlays={IDS.map(id => ({ id, mode: 'reveal' as const, node: <Screen id={id} dive={dive} onFrame={feeds[id]} size={SIZE[id]} arrived={arrived && target === id} mobile={mobile} powered={lit} covered={target !== id && dive.p > 0.6}>{worlds[id]}</Screen> }))}>
       {IDS.map(id => <button key={id} ref={el => { boxes.current[id] = el }} className="hit" tabIndex={active ? 0 : -1} onClick={() => go(id, id === st.current.target)} aria-label={`Enter ${WORLD_NAME[id]}`} />)}
-      {mobile && <div className="carousel" ref={car}>
+      {mobile && <div className={`carousel ${lit ? 'in' : ''}`} ref={car}>
         <button className={`chev l ${target === 'S1' ? 'off' : ''}`} onClick={() => step(-1)} aria-label="previous computer">&lsaquo;</button>
         <button className={`chev r ${target === 'S3' ? 'off' : ''}`} onClick={() => step(1)} aria-label="next computer">&rsaquo;</button>
         <div className="dots">{IDS.map(id => <span key={id} className={id === target ? 'on' : ''} />)}</div>
       </div>}
-      {mobile ? <div className="desert-text" ref={text}>
+      {mobile ? <div className={`desert-text ${lit ? 'in' : ''}`} ref={text}>
         <h1 className="h-name">Two things I built this year</h1>
         {IDS.map(id => <div key={id} className={`h-one ${id === target ? 'on' : ''}`} inert={id !== target}>
           <p>{PHONE_LINE[id]}</p>
           <p className="h-links">{id === 'S3' ? <Out href={MIC_URL} icon="out">hebrew-tts.com</Out> : <><Out href={REPO_URL} icon="github">Code</Out><Out href={PAPER_URL} icon="page">Paper</Out></>}</p>
         </div>)}
-      </div> : <div className="desert-text" ref={text}>
+      </div> : <div className={`desert-text ${lit ? 'in' : ''}`} ref={text}>
         <h1 className="h-name">Two things I built this year</h1>
         <div className="h-list">
         <h2 className="h-project">Engram</h2>

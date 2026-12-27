@@ -34,7 +34,7 @@ export function sceneFrag(L: DiveLayer[], lake: boolean, det: boolean) {
   return `#version 300 es
 precision highp float;
 uniform sampler2D uPlate, uLake, uName, uDet${L.map((_, i) => `, uL${i}`).join('')};
-uniform float uNameA, uNameBand; uniform int uNameAt;
+uniform float uNameA, uNameBand, uNameY; uniform int uNameAt;
 uniform vec2  uRes; uniform vec4 uCov; uniform float uDpr, uImgAspect;   // uCov: the painting's box, px (x, y, w, h)
 uniform float uZ[${M}], uPre[${M}], uAmp[${M}], uPanL[${M}], uZp, uAmpP, uPanP, uMagP, uZoom, uMag, uFocusE, uPlateE;${L.map((l, i) => l.ground ? ` uniform vec4 uG${i};` : '').join('')}
 uniform vec2  uFocus, uPar; uniform float uTime;
@@ -109,8 +109,8 @@ void main() {
   float rN = defocus(${flt(L[0].exponent)});   // the name rides the back plane
   vec2 uvP = lay(rel, uZp, uAmpP, uPanP);
   vec2 uvN = lay(rel, uZ[0], uAmp[0], uPanL[0]);
-  vec2 nuv = uvN * vec2(1.0, 1.0 / uNameBand); vec2 ndx = dFdx(nuv), ndy = dFdy(nuv);
-  vec4 nm = (uNameA > 0.0 && nuv.y < 1.0) ? textureGrad(uName, nuv, ndx, ndy) * uNameA : vec4(0.0);
+  vec2 nuv = (uvN - vec2(0.0, uNameY)) * vec2(1.0, 1.0 / uNameBand); vec2 ndx = dFdx(nuv), ndy = dFdy(nuv);
+  vec4 nm = (uNameA > 0.0 && nuv.y > 0.0 && nuv.y < 1.0) ? textureGrad(uName, nuv, ndx, ndy) * uNameA : vec4(0.0);
 
   float r = max(uMagP, defocus(uPlateE));
   vec3 c = texture(uPlate, uvP).rgb;

@@ -4,8 +4,8 @@ import { DiveEngine } from './DiveEngine'
 import { MOBILE } from '../mobile'
 import { REDUCED } from '../reduced'
 
-// a phone renders at most 1.5 px per CSS px (the engine's own cap is 2); its shader variant (lite) is decided at boot
-const scale = () => MOBILE ? Math.min(1, 1.5 / Math.min(devicePixelRatio || 1, 2)) : 1
+// a phone renders 2 px per CSS px, and 1.5 while the scene is nested and laid out wider than the screen
+const scale = (c: HTMLCanvasElement) => MOBILE && c.clientWidth > innerWidth * 1.2 ? Math.min(1, 1.5 / Math.min(devicePixelRatio || 1, 2)) : 1
 
 export interface Dive {
   canvasRef: RefObject<HTMLCanvasElement | null>
@@ -42,8 +42,8 @@ export function useDive(config: DiveConfig, active: boolean, wait = false): Dive
       if (qq !== q) { q = qq; setP(qq / 100) }
     })
     const onMove = (ev: PointerEvent) => { if (!MOBILE) e.setPointer(ev.clientX / innerWidth - 0.5, ev.clientY / innerHeight - 0.5) }   // a finger is not a cursor: no parallax wobble under a swipe
-    const ro = new ResizeObserver(() => e.resize(scale()))   // the canvas's own box: the viewport, or a slot on another scene's glass
-    ro.observe(canvasRef.current!); e.resize(scale())
+    const ro = new ResizeObserver(() => e.resize(scale(canvasRef.current!)))   // the canvas's own box: the viewport, or a slot on another scene's glass
+    ro.observe(canvasRef.current!); e.resize(scale(canvasRef.current!))
     addEventListener('pointermove', onMove, { passive: true })
     return () => { removeEventListener('pointermove', onMove); ro.disconnect(); e.dispose(); engine.current = null }
   }, [wait]) // eslint-disable-line react-hooks/exhaustive-deps -- config is static per scene

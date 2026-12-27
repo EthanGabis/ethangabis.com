@@ -16,6 +16,7 @@ const OVERSCAN = 1.015, PARALLAX = 0.008, MAX_LAYERS = 8
 // instead of being swallowed by it (.60) or reappearing to its right (unbounded). Shrink-only; the subtitle scales with it.
 const NAME_END = 0.527
 const AMP: Partial<Record<LayerKind, number>> = { sky: 0.10, mtn: 0.25, mid: 0.55 } // default cursor parallax amplitude per kind (fraction of the front's)
+const RISE = 0.15, RISE_MS = 1100   // how far below its place a name starts (fraction of the painting's height), and how long it takes
 const UNIT = { lake: 1, plate: 2, det: 3, name: 4, layer0: 5 } // texture units (0 = the scene FBO)
 
 type Target = { id: string; quad: Quad; coverSize?: [number, number]; layer: number; straighten?: { start: number; end: number }; radius?: number[]; amp: number; pk: number; matrix: string; clip: string; coverMatrix: string; paneMatrix: string; coverSrc: M3; coverRect: number[][]; R: number[][]; Rsrc: M3; slot: [number, number] }
@@ -31,13 +32,13 @@ export class DiveEngine {
   private L: DiveLayer[]; private exp: number[]; private amp: number[]; private pk: number[]; private plateAt: number
   private zArr: Float32Array; private panArr: Float32Array
   private pan = 0; private panTw: { from: number; to: number; t0: number; ms: number } | null = null
-  private nameAt = -1; private nameBand = 1; private band0 = 1; private nameCrop = -1; private marked = false; private nameT = 0
+  private nameAt = -1; private nameBand = 1; private band0 = 1; private nameCrop = -1; private marked = false; private risen = false; private rise = 0; private riseFrom = 0; private riseAt = 0; private nameT = 0
   private focus: Target; private targets: Target[]
   private imgAspect = 16 / 9; private plateW = 3840; private texReady = false; private det = false
   private vw = 1; private vh = 1; private dpr = 1; private scale = 1; private lnZmax = 1; private srcRect: M3 = I3; private over: number; private parallax: number
   private cov = { dw: 1, dh: 1, ox: 0, oy: 0 }
   private p = 0; private targetP = 0; private pinned: number | null = null
-  private quality = 1; private qAt = 0; private qTries = 0; private gapEma = 16.7; private lastLoop = 0   // adaptive render scale (see adapt())
+  private quality = 1; private qAt = 0; private qTries = 0; private qFixed = false; private gapEma = 16.7; private lastLoop = 0   // adaptive render scale (see adapt())
   private mipOn = true   // the scene texture's filter currently expects a mip chain
   private parTarget = [0, 0]; private par = [0, 0]; private parUV = [0, 0]; private zoom = 1; private H: M3 = I3
   private active = false; private ambient = false; private idle = false; private lastDraw = 0; private raf = 0; private disposed = false
@@ -65,7 +66,7 @@ export class DiveEngine {
     this.targets = cfg.targets.map(t => { const [w, h] = t.coverSize ?? [1, 1], layer = t.layer ?? N - 1; return { ...t, layer, amp: this.amp[layer], pk: this.pk[layer], matrix: '', clip: 'none', coverMatrix: '', paneMatrix: '', coverSrc: basisToPoints([[0, 0], [w, 0], [w, h], [0, h]]), coverRect: [], R: [], Rsrc: I3, slot: [1, 1] } })
     this.focus = this.targets.find(t => t.id === cfg.focusTargetId) ?? this.targets[0]
 
-    this.S = this.program(sceneFrag(L, !!cfg.lake, !!cfg.detail), ['uPlate', 'uLake', 'uName', 'uDet', ...L.map((_, i) => `uL${i}`), ...L.flatMap((l, i) => l.ground ? [`uG${i}`] : []), 'uNameA', 'uNameBand', 'uNameAt', 'uRes', 'uCov', 'uDpr', 'uImgAspect', 'uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP', 'uZoom', 'uMag', 'uFocusE', 'uPlateE', 'uFocus', 'uPar', 'uTime', 'uDetRect', 'uDetW', 'uDetScale', 'uBezel', 'uDof', 'uMoon', 'uHorizon'])
+    this.S = this.program(sceneFrag(L, !!cfg.lake, !!cfg.detail), ['uPlate', 'uLake', 'uName', 'uDet', ...L.map((_, i) => `uL${i}`), ...L.flatMap((l, i) => l.ground ? [`uG${i}`] : []), 'uNameA', 'uNameBand', 'uNameY', 'uNameAt', 'uRes', 'uCov', 'uDpr', 'uImgAspect', 'uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP', 'uZoom', 'uMag', 'uFocusE', 'uPlateE', 'uFocus', 'uPar', 'uTime', 'uDetRect', 'uDetW', 'uDetScale', 'uBezel', 'uDof', 'uMoon', 'uHorizon'])
     this.P = this.program(postFrag(cfg.lite ? 8 : 16), ['uScene', 'uRes', 'uDpr', 'uFpx', 'uDof', 'uTime', 'uFade', 'uHinv'])
     const vbo = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
@@ -249,7 +250,9 @@ export class DiveEngine {
     const cov = this.cov
     // the composition belongs to the part between a phone browser's bars; the painting also goes on behind them
     const { top, bottom } = BLEED, vis = this.vh - top - bottom, box = vis + (this.cfg.cover === 'all' ? bottom : 0)
-    cov.dh = Math.max(this.vw / this.imgAspect, box) * this.over
+    // On a phone the height decides. A scene still nested on another's glass is laid out wider than the screen, and must have
+    // the same size there as the moment it becomes the screen, or it jumps.
+    cov.dh = MOBILE ? Math.max(this.vw / this.imgAspect, box * this.over) : Math.max(this.vw / this.imgAspect, box) * this.over
     cov.dw = cov.dh * this.imgAspect
     cov.ox = (this.vw - cov.dw) / 2; cov.oy = top + (box - cov.dh) / 2 - (this.cfg.lift ?? 0) * cov.dh
     const Q = this.focus.quad
@@ -318,6 +321,13 @@ export class DiveEngine {
     else this.panTw = { from: this.pan, to: v, t0: performance.now(), ms }
     this.relayoutName(); this.wake()
   }
+  // the names (cfg.marks) come up from behind the ground, or go back down
+  raise(on: boolean) {
+    if (on === this.risen) return
+    this.risen = on; this.riseFrom = this.rise; this.riseAt = performance.now()
+    if (this.reduced) { this.rise = on ? 1 : 0; this.riseAt = 0 }
+    this.wake()
+  }
   onFrame(cb: (f: FrameInfo) => void) { this.cbs.add(cb); return () => { this.cbs.delete(cb) } }
   getOverlayMatrix(id: string) { return this.targets.find(t => t.id === id)?.matrix ?? '' }
   getOverlaySlot(id: string) { return this.targets.find(t => t.id === id)?.slot ?? [this.vw, this.vh] } // map mode: the slot's layout size (the focus straightens onto its R-sized slot, then IS the viewport)
@@ -356,6 +366,14 @@ export class DiveEngine {
     if (!this.qAt) this.qAt = now
     if (now - this.qAt < 1500) return
     const q = this.quality
+    if (MOBILE) {
+      // A phone changes its sharpness only at rest, never in the middle of a dive. And when fewer pixels do not make it
+      // faster, the phone itself holds the frame rate down (Low Power Mode: 30 a second), so it gets them all back for good.
+      if (this.qFixed || this.targetP !== this.p || (this.p > 0 && this.p < 1)) return
+      if (q < 1 && this.gapEma > 28) { this.qFixed = true; this.quality = 1; this.resize(); return }
+      if (q === 1 && this.gapEma > 21) { this.quality = 0.8; this.qAt = now; this.gapEma = 16.7; this.resize() }
+      return
+    }
     const up = q < 1 && this.idle && this.gapEma < 17.5 && now - this.qAt > 5000 && this.qTries < 2
     const next = this.gapEma > 21 ? (q === 1 ? 0.8 : 0.65) : up ? (q === 0.65 ? 0.8 : 1) : q
     if (next !== q) { if (next > q) this.qTries++;  this.quality = next; this.qAt = now; this.gapEma = 16.7; this.resize() }
@@ -382,7 +400,8 @@ export class DiveEngine {
 
     const dof = this.reduced ? 0 : smooth(0.15, 0.8, p)
     const fade = smooth(0.93, 1.0, p)
-    const nameA = 1 - smooth(0.45, 0.8, p)
+    if (this.riseAt) { const t = Math.min((now - this.riseAt) / (this.risen ? RISE_MS : RISE_MS / 3), 1), e = 1 - (1 - t) ** 4; this.rise = this.riseFrom + ((this.risen ? 1 : 0) - this.riseFrom) * e; if (t >= 1) this.riseAt = 0 }
+    const nameA = (1 - smooth(0.45, 0.8, p)) * (cfg.marks ? smooth(0, 0.35, this.rise) : 1)
     const z = (i: number) => Math.pow(zoom, this.exp[i])
     const time = this.reduced ? 0 : now / 1000
 
@@ -408,7 +427,7 @@ export class DiveEngine {
       gl.uniform2f(S.uFocus, F[0], F[1]); gl.uniform2f(S.uPar, parUV[0], parUV[1])
       gl.uniform1f(S.uTime, time)
       gl.uniform1f(S.uDof, dof)
-      gl.uniform1f(S.uDetW, this.det ? smooth(0.35, 0.6, p) : 0); gl.uniform1f(S.uNameA, nameA)
+      gl.uniform1f(S.uDetW, this.det ? smooth(0.35, 0.6, p) : 0); gl.uniform1f(S.uNameA, nameA); gl.uniform1f(S.uNameY, cfg.marks ? (1 - this.rise) * RISE : 0)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
       // The mip chain (a full rebuild over ~7 M px) exists only for the defocus gather, so it is built only while there IS
@@ -442,7 +461,7 @@ export class DiveEngine {
     const info: FrameInfo = { p, zoom, H, s, targetId: this.focus.id, quad, cover: area(clipRect(T, vw, vh)) / (vw * vh) }
     for (const cb of this.cbs) cb(info)
 
-    const still = Math.abs(this.targetP - p) < 1e-4 && Math.hypot(parTarget[0] - par[0], parTarget[1] - par[1]) < 1e-4 && !this.panTw
+    const still = Math.abs(this.targetP - p) < 1e-4 && Math.hypot(parTarget[0] - par[0], parTarget[1] - par[1]) < 1e-4 && !this.panTw && !this.riseAt
     return still && this.texReady
   }
 }

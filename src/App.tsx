@@ -9,6 +9,7 @@ import { MOBILE } from './mobile'
 import { scroll } from './scroll'
 import { PASS } from './worlds/shared'
 
+const LIT = 0.93   // meadow progress: the glass fills the screen and only the end of the glide is left
 type Scene = 'meadow' | 'desert'
 
 // Scene router. Levels: meadow -> desert -> a site. The desert lives on the meadow's monitor glass, so meadow p=1 is desert
@@ -27,12 +28,14 @@ export default function App() {
   const sceneRef = useRef(scene); sceneRef.current = scene
   const dsRef = useRef(ds); dsRef.current = ds
   const prevP = useRef(0)
+  const [lit, setLit] = useState(false)   // the one cue of the desert's entrance: screens, names, text and buttons all start on it, while the glide still settles
   const diveOut = useRef(false) // leaving the desert via Esc/crumb: the meadow dives back out; via wheel-up: it stays parked on the glass
 
   // handoff: the meadow has straightened onto the glass -> hand over to the desert at 0. Rising edge only: coming back
   // parks the meadow at p=1, which must not re-trigger.
   useEffect(() => meadow.onFrame(({ p }) => {
     if (p >= 0.995 && prevP.current < 0.995 && sceneRef.current === 'meadow') setScene('desert')
+    setLit(p > LIT)
     desert.engine.current?.setAmbient(p > 0.6)   // the desert is a still picture on the small monitor, and alive when you arrive
     prevP.current = p
   }), [meadow.onFrame]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -68,9 +71,9 @@ export default function App() {
   return (
     <div className="root">
       {DEBUG && <Debug meadow={meadow} desert={desert} />}
-      <Meadow dive={meadow} mobile={mobile} screen={<Desert dive={desert} active={scene === 'desert'} mobile={mobile} onState={setDs} />} />
-      <Links on={scene === 'meadow' ? meadow.p < 0.1 : desert.p < 0.1} onProjects={scene === 'meadow' ? () => scroll.tween(1) : undefined} />
-      <button className={`back ${scene === 'desert' && !ds.arrived ? 'on' : ''}`} inert={scene !== 'desert' || ds.arrived} onClick={back}><Left />Back</button>
+      <Meadow dive={meadow} mobile={mobile} screen={<Desert dive={desert} active={scene === 'desert'} lit={lit} mobile={mobile} onState={setDs} />} />
+      <Links on={lit ? desert.p < 0.1 : meadow.p < 0.1} onProjects={!lit ? () => scroll.tween(1) : undefined} />
+      <button className={`back ${lit && !ds.arrived ? 'on' : ''}`} inert={scene !== 'desert' || ds.arrived} onClick={back}><Left />Back</button>
       <ProjectBar project={ds.arrived ? WORLD_NAME[ds.target] : null} onBack={back} />
     </div>
   )
