@@ -116,7 +116,15 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 /* the pane: frosted glass mapped onto the whole glass quad at every p (edge to edge; the slot's clip gives it the CRT corners) */
 .pane { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; will-change: transform, opacity, filter; }
 .pane.s1 { background: #05060f; }   /* opaque: the field draws on it, nothing of the monitor shows before the pass */
-.pane.s2 { background: rgba(240, 238, 255, .66); backdrop-filter: blur(10px) saturate(140%); -webkit-backdrop-filter: blur(10px) saturate(140%); }
+.pane.s2 {   /* the demo's palette (BASE_PALETTE in its fluid-background.js), strongest away from the words; its live fluid moves underneath */
+  background:
+    radial-gradient(60% 75% at 100% 0%, rgba(0, 214, 200, .95), transparent),
+    radial-gradient(62% 72% at 100% 78%, rgba(158, 128, 255, .95), transparent),
+    radial-gradient(75% 55% at 42% 112%, rgba(52, 208, 240, .95), transparent),
+    radial-gradient(50% 60% at 0% 0%, rgba(196, 164, 255, .8), transparent),
+    rgba(240, 240, 255, .4);
+  backdrop-filter: blur(10px) saturate(190%); -webkit-backdrop-filter: blur(10px) saturate(190%);
+}
 /* the real hero in small, opaque: the glass at rest is too small a window on the full-size one. It hangs low, so the words are
    on its white, and rises to its place in the full-size hero behind it (--k: 0 → 1) as they fade. */
 .pane.s3 { --low: .4; background: #fff url(/mic/hero.webp) 0 calc(var(--low) * (1 - var(--k, 0)) * var(--H)) / 100% 100% no-repeat; }
@@ -140,8 +148,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .cover.s1 .cv-sub, .cover.s1 .cv-hint { color: #8fdcff; }
 /* demo: the demo's glass tokens — dark ink on the frosted white-lilac pane */
 .cover.s2 .cv-mark, .cover.s2 .cv-tag { color: #1a1a2e; }
-.cover.s2 .cv-sub, .cover.s2 .cv-hint { color: #7b61ff; }
-.cover.s2 .cv-text { color: #3d3d5c; }
+.cover.s2 .cv-sub, .cover.s2 .cv-hint { color: #4a2fd0; }
+.cover.s2 .cv-text { color: #2b2b47; }
 /* mic: its own hero in small — everything centred, blue title and slate text on the white, the way in as the site's own button */
 .cover.s3 { align-items: center; text-align: center; padding-top: calc(.07 * var(--W)); }
 .cover.s3 .cv-body { align-items: center; margin-bottom: calc(.045 * var(--W)); }
