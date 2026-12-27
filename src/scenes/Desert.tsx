@@ -98,6 +98,7 @@ const COVERS: Record<ScreenId, Cover> = {
     text: 'Hebrew has no written vowels, so machines mispronounce it. Mic resolves each word’s sound. Wrong one? Click it, say it.' },
 }
 const FAINT = 0.004   // not seen, but painted: the text is ready before the zoom needs it
+const FULL = 0.999    // not 1: there Safari takes the layer apart and paints it again, in the middle of the zoom
 const STILL_MS = 1200, RIPE_MS = 900
 const WORDS = [PASS[0] + 0.01, PASS[0] + 0.08] as const   // the cover's words fade here, the pane after them
 const SELECT_BELOW = 0.03 // target switches only at rest: zoom is about the focus, so a switch mid-dive would jump
@@ -203,8 +204,8 @@ export function Desert({ dive, active, lit, around, mobile, onState }: { dive: D
   const near = useRef({ text: FAINT, car: FAINT })
   const veil = () => {
     const n = near.current, k = 1 - smooth(0, 0.12, dive.engine.current?.progress ?? 0)
-    if (text.current) { text.current.style.opacity = String(n.text * k); text.current.style.translate = `0 ${(1 - n.text) * 28}px` }
-    if (car.current) car.current.style.opacity = String(n.car * k)
+    if (text.current) { text.current.style.opacity = String(Math.min(n.text * k, FULL)); text.current.style.translate = `0 ${(1 - n.text) * 28}px` }
+    if (car.current) car.current.style.opacity = String(Math.min(n.car * k, FULL))
   }
   useEffect(veil, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => around.onFrame(({ p }) => {
