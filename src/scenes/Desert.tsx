@@ -97,7 +97,8 @@ const COVERS: Record<ScreenId, Cover> = {
   S3: { logo: <a className="glass-white-landing mic-pill cv-pill" href={MIC_URL} target="_blank" rel="noopener"><MicLogo /></a>, tag: 'Hebrew text‑to‑speech that knows the vowels.', hint: 'scroll ↓ to enter', tap: 'tap to enter',
     text: 'Hebrew has no written vowels, so machines mispronounce it. Mic resolves each word’s sound. Wrong one? Click it, say it.' },
 }
-const STILL_MS = 1200
+const FAINT = 0.004   // not seen, but painted: the text is ready before the zoom needs it
+const STILL_MS = 1200, RIPE_MS = 900
 const WORDS = [PASS[0] + 0.01, PASS[0] + 0.08] as const   // the cover's words fade here, the pane after them
 const SELECT_BELOW = 0.03 // target switches only at rest: zoom is about the focus, so a switch mid-dive would jump
 // clicking parks at PASS[0] — the cover full-frame, the pass-through not yet started; a second click finishes it
@@ -112,11 +113,14 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), h
 // A screen: a full-size world that never scales (it translates with the glass, so its center is behind the glass at rest and
 // the site fills the screen at p=1; slightly dimmed at rest), the frosted pane mapped onto the whole glass, the cover's type
 // box mapped onto it (the focus straightens it to its own aspect), fixed-pitch scanlines.
-function Screen({ id, dive, onFrame, size: [w, h], arrived, mobile, powered, covered, children }: { id: ScreenId; dive: Dive; onFrame: Feed; size: [number, number]; arrived: boolean; mobile: boolean; powered: boolean; covered: boolean; children: ReactNode }) {
+function Screen({ id, dive, onFrame, size: [w, h], arrived, mobile, powered, covered, chosen, diving, children }: { id: ScreenId; dive: Dive; onFrame: Feed; size: [number, number]; arrived: boolean; mobile: boolean; powered: boolean; covered: boolean; chosen: boolean; diving: boolean; children: ReactNode }) {
   const world = useRef<HTMLDivElement>(null), pane = useRef<HTMLDivElement>(null), cov = useRef<HTMLDivElement>(null), scan = useRef<HTMLDivElement>(null)
   const crt = useRef<HTMLDivElement>(null)
   // dark → on → off → on …: the first state is dark with no animation (the machines start switched off), and every change
   // after that plays. `seen` is what tells a power-off apart from the initial darkness.
+  // A world behind an opaque pane is not painted until it can matter: a moment after its machine is chosen, or when its dive starts.
+  const open = id === 'S2' && !MOBILE, [ripe, setRipe] = useState(open)
+  useEffect(() => { if (open) return; if (!chosen) return setRipe(false); const t = setTimeout(() => setRipe(true), RIPE_MS); return () => clearTimeout(t) }, [open, chosen])
   const [phase, setPhase] = useState<'dark' | 'on' | 'off'>('dark')
   const seen = useRef(false)
   useEffect(() => { if (powered) { seen.current = true; setPhase('on') } else setPhase(seen.current ? 'off' : 'dark') }, [powered])
@@ -140,7 +144,7 @@ function Screen({ id, dive, onFrame, size: [w, h], arrived, mobile, powered, cov
   }), [onFrame]) // eslint-disable-line react-hooks/exhaustive-deps
   const c = COVERS[id]
   return <>
-    <div ref={world} className={`hole-world ${id.toLowerCase()} ${powered ? '' : 'unlit'}`} style={{ pointerEvents: arrived ? 'auto' : 'none' }} inert={!arrived}><div className="world-vp">{children}</div></div>
+    <div ref={world} className={`hole-world ${id.toLowerCase()} ${!powered ? 'unlit' : ripe || (chosen && diving) ? '' : 'behind'}`} style={{ pointerEvents: arrived ? 'auto' : 'none' }} inert={!arrived}><div className="world-vp">{children}</div></div>
     <div ref={pane} className={`pane ${id.toLowerCase()}`} style={{ width: w, height: h, '--H': `${h}px` } as CSSProperties} />
     {id === 'S1' && <AsciiField onFrame={onFrame} on={powered && !covered} />}
     <div ref={cov} className={`cover ${id.toLowerCase()}`} style={{ width: w, height: h, '--W': `${w}px` } as CSSProperties}>
@@ -155,7 +159,7 @@ function Screen({ id, dive, onFrame, size: [w, h], arrived, mobile, powered, cov
   </>
 }
 
-export function Desert({ dive, active, lit, mobile, onState }: { dive: Dive; active: boolean; lit: boolean; mobile: boolean; onState: (s: { target: ScreenId; arrived: boolean }) => void }) {
+export function Desert({ dive, active, lit, around, mobile, onState }: { dive: Dive; active: boolean; lit: boolean; around: Dive; mobile: boolean; onState: (s: { target: ScreenId; arrived: boolean }) => void }) {
   const [target, setTargetState] = useState<ScreenId>('S2')
   const [hover, setHover] = useState<ScreenId | null>(null)
   // The demo compiles its own shaders, which blocks a frame or more. So it loads at the first moment when nothing moves (on a
@@ -195,7 +199,18 @@ export function Desert({ dive, active, lit, mobile, onState }: { dive: Dive; act
   // carries the first pan — this only follows changes). Steps come from the side zones and the chevrons; a finger holds the row
   // itself (onSlide below).
   useEffect(() => { dive.engine.current?.setPan(mobile ? panTo(target) : 0, mobile) }, [mobile, target]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { dive.engine.current?.raise(lit) }, [lit, dive.ready]) // eslint-disable-line react-hooks/exhaustive-deps
+  // the text comes in with the zoom itself: it stands where the finger has brought it, forward or back
+  const near = useRef({ text: FAINT, car: FAINT })
+  const veil = () => {
+    const n = near.current, k = 1 - smooth(0, 0.12, dive.engine.current?.progress ?? 0)
+    if (text.current) { text.current.style.opacity = String(n.text * k); text.current.style.translate = `0 ${(1 - n.text) * 28}px` }
+    if (car.current) car.current.style.opacity = String(n.car * k)
+  }
+  useEffect(veil, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => around.onFrame(({ p }) => {
+    const t = Math.max(FAINT, smooth(0.4, 0.8, p)), c = Math.max(FAINT, smooth(0.7, 0.95, p)); if (t === near.current.text && c === near.current.car) return
+    near.current = { text: t, car: c }; veil()
+  }), [around.onFrame]) // eslint-disable-line react-hooks/exhaustive-deps
   const step = (d: number) => { const i = IDS.indexOf(st.current.target) + d; if (i >= 0 && i < IDS.length && (dive.engine.current?.progress ?? 0) < SELECT_BELOW) select(IDS[i]) }
   // the one click path — pointer or Enter/Space on a focused screen. It only ever moves the same scroll progress the wheel
   // moves, so straightening, DoF, covers and worlds behave identically; a wheel mid-tween cancels it and keeps the p it reached.
@@ -271,12 +286,11 @@ export function Desert({ dive, active, lit, mobile, onState }: { dive: Dive; act
     const e = dive.engine.current!, n = dive.project(TEXT_AT[0], TEXT_AT[1], SKY_EXP)
     // clamps keep it on-screen — x below 16:9, y above it (a wide window's cover crop drops the sky point past the top edge); a phone's layout is in index.css
     text.current!.style.transform = MOBILE ? '' : `translate3d(${Math.max(n[0], 40)}px, ${Math.max(n[1], 36)}px, 0)`
-    text.current!.style.opacity = String(1 - smooth(0, 0.12, p))
+    veil()
     text.current!.style.visibility = p > 0.12 ? 'hidden' : ''
     if (MOBILE) IDS.forEach((id, i) => {   // each project's text belongs to its computer: it comes and goes with the row, not on a clock
       const el = ones.current[i]; if (el) el.style.setProperty('--near', String(1 - smooth(0.03, 0.14, Math.abs(e.panNow - panTo(id)))))
     })
-    if (car.current) car.current.style.opacity = String(1 - smooth(0, 0.12, p))
     const a = p >= ARRIVE; if (a !== st.current.arrived) setArrived(a)
     const k = parked(p); if (k !== st.current.park) setPark(k)
     const dim = 1 - smooth(0.2, 0.5, p), now = performance.now()
@@ -304,26 +318,26 @@ export function Desert({ dive, active, lit, mobile, onState }: { dive: Dive; act
 
   const worlds: Record<ScreenId, ReactNode> = {
     S1: <MonitorWorld onFrame={feeds.S1} early={early} arrived={arrived && target === 'S1'} />,
-    S2: <DemoWorld onFrame={feeds.S2} mount={visited} awake={active} on={active && target === 'S2' && dive.p > 0.1} />,
+    S2: <DemoWorld onFrame={feeds.S2} mount={visited} awake={active && !MOBILE} on={active && target === 'S2' && dive.p > 0.1} />,
     S3: <MicWorld onFrame={feeds.S3} arrived={arrived && target === 'S3'} />,
   }
   return (
     <DiveScene dive={dive} className="desert" inert={!active} style={{ pointerEvents: active ? 'auto' : 'none', cursor: mobile || hover || park ? 'pointer' : 'default' }}
       before={IDS.map(id => <div key={id} className={`glow ${id.toLowerCase()}`} ref={el => { glows.current[id] = el }}><div className="glow-in" /></div>)}
-      overlays={IDS.map(id => ({ id, mode: 'reveal' as const, node: <Screen id={id} dive={dive} onFrame={feeds[id]} size={SIZE[id]} arrived={arrived && target === id} mobile={mobile} powered={lit} covered={target !== id && dive.p > 0.6}>{worlds[id]}</Screen> }))}>
+      overlays={IDS.map(id => ({ id, mode: 'reveal' as const, node: <Screen id={id} dive={dive} onFrame={feeds[id]} size={SIZE[id]} arrived={arrived && target === id} mobile={mobile} powered={lit} covered={target !== id && dive.p > 0.6} chosen={active && lit && target === id} diving={dive.p >= 0.1}>{worlds[id]}</Screen> }))}>
       {IDS.map(id => <button key={id} ref={el => { boxes.current[id] = el }} className="hit" tabIndex={active ? 0 : -1} onClick={() => go(id, id === st.current.target)} aria-label={`Enter ${WORLD_NAME[id]}`} />)}
-      {mobile && <div className={`carousel ${lit ? 'in' : ''}`} ref={car}>
+      {mobile && <div className="carousel" ref={car}>
         <button className={`chev l ${target === 'S1' ? 'off' : ''}`} onClick={() => step(-1)} aria-label="previous computer">&lsaquo;</button>
         <button className={`chev r ${target === 'S3' ? 'off' : ''}`} onClick={() => step(1)} aria-label="next computer">&rsaquo;</button>
         <div className="dots">{IDS.map(id => <span key={id} className={id === target ? 'on' : ''} />)}</div>
       </div>}
-      {mobile ? <div className={`desert-text ${lit ? 'in' : ''}`} ref={text}>
+      {mobile ? <div className="desert-text" ref={text}>
         <h1 className="h-name">Two things I built this year</h1>
         {IDS.map((id, i) => <div key={id} ref={el => { ones.current[i] = el }} className={`h-one ${id === target ? 'on' : ''}`} inert={id !== target}>
           <p>{PHONE_LINE[id]}</p>
           <p className="h-links">{id === 'S3' ? <Out href={MIC_URL} icon="out">hebrew-tts.com</Out> : <><Out href={REPO_URL} icon="github">Code</Out><Out href={PAPER_URL} icon="page">Paper</Out></>}</p>
         </div>)}
-      </div> : <div className={`desert-text ${lit ? 'in' : ''}`} ref={text}>
+      </div> : <div className="desert-text" ref={text}>
         <h1 className="h-name">Two things I built this year</h1>
         <div className="h-list">
         <h2 className="h-project">Engram</h2>

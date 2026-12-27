@@ -14,6 +14,12 @@ in vec2 aPos; void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`
 // over the plate. A plane's defocus depends only on its depth (the distance of its zoom exponent from the target's), so one
 // object is never half sharp. The radius rides in alpha. A ground plane has an exponent per row, so its texel for a pixel
 // solves uv = lay(rel, zoom^e(uv), e(uv)): a seed at the flat exponent, then three half-step fixed-point iterations.
+// inside the glass (clockwise corners, px): the page above the canvas covers it, so both passes stop there
+const HOLE = `uniform vec2 uHole[4];
+bool hidden(vec2 p) {
+  for (int i = 0; i < 4; i++) { vec2 a = uHole[i], e = uHole[(i + 1) % 4] - a, d = p - a; if (e.x * d.y - e.y * d.x <= 0.0) return false; }
+  return true;
+}`
 export function sceneFrag(L: DiveLayer[], lake: boolean, det: boolean) {
   const M = L.length
   const layer = (l: DiveLayer, i: number) => [
@@ -35,12 +41,13 @@ export function sceneFrag(L: DiveLayer[], lake: boolean, det: boolean) {
 precision highp float;
 // uPlanes: 0 shows the plate alone, 1 the planes
 uniform sampler2D uPlate, uLake, uName, uDet${L.map((_, i) => `, uL${i}`).join('')};
-uniform float uNameA, uNameBand, uNameY; uniform int uNameAt;
+uniform float uNameA, uNameBand; uniform int uNameAt;
 uniform vec2  uRes; uniform vec4 uCov; uniform float uDpr, uImgAspect;   // uCov: the painting's box, px (x, y, w, h)
 uniform float uZ[${M}], uPre[${M}], uAmp[${M}], uPanL[${M}], uZp, uAmpP, uPanP, uMagP, uZoom, uMag, uFocusE, uPlateE, uPlanes;${L.map((l, i) => l.ground ? ` uniform vec4 uG${i};` : '').join('')}
 uniform vec2  uFocus, uPar; uniform float uTime;
 uniform vec4  uDetRect; uniform float uDetW, uDetScale; uniform vec4 uBezel; uniform float uDof;
 uniform vec3  uMoon; uniform float uHorizon;
+${HOLE}
 out vec4 fragColor;
 
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -104,13 +111,14 @@ vec3 stars(sampler2D tex, vec2 tuv, vec3 col, vec2 uv, float planePx) {
 
 void main() {
   vec2 px = vec2(gl_FragCoord.x, uRes.y * uDpr - gl_FragCoord.y) / uDpr;
+  if (hidden(px)) { fragColor = vec4(0.0); return; }
   vec2 size = uCov.zw;
   vec2 rel = (px - uCov.xy) / size - uFocus;
 
   float rN = defocus(${flt(L[0].exponent)});   // the name rides the back plane
   vec2 uvP = lay(rel, uZp, uAmpP, uPanP);
   vec2 uvN = lay(rel, uZ[0], uAmp[0], uPanL[0]);
-  vec2 nuv = (uvN - vec2(0.0, uNameY)) * vec2(1.0, 1.0 / uNameBand); vec2 ndx = dFdx(nuv), ndy = dFdy(nuv);
+  vec2 nuv = uvN * vec2(1.0, 1.0 / uNameBand); vec2 ndx = dFdx(nuv), ndy = dFdy(nuv);
   vec4 nm = (uNameA > 0.0 && nuv.y > 0.0 && nuv.y < 1.0) ? textureGrad(uName, nuv, ndx, ndy) * uNameA : vec4(0.0);
 
   float r = max(uMagP, defocus(uPlateE));
@@ -129,11 +137,13 @@ export const postFrag = (taps: number) => `#version 300 es
 precision highp float;
 uniform sampler2D uScene;
 uniform vec2  uRes; uniform float uDpr; uniform vec2 uFpx; uniform float uDof, uTime, uFade; uniform mat3 uHinv;
+${HOLE}
 out vec4 fragColor;
 const vec2 POISSON[${taps}] = vec2[${taps}](${POISSON.slice(0, taps).map(([x, y]) => `vec2(${x}, ${y})`).join(', ')});
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
   vec2 q = vec2(gl_FragCoord.x, uRes.y * uDpr - gl_FragCoord.y) / uDpr;
+  if (hidden(q)) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
   vec3 hq = uHinv * vec3(q, 1.0);
   vec2 px = hq.xy / hq.z;
   vec4 c0 = texture(uScene, vec2(px.x, uRes.y - px.y) / uRes);

@@ -7,10 +7,12 @@ import { REDUCED } from '../reduced'
 // a phone renders 2 px per CSS px, and 1.5 while the scene is nested and laid out wider than the screen
 const scale = (c: HTMLCanvasElement) => MOBILE && c.clientWidth > innerWidth * 1.2 ? Math.min(1, 1.5 / Math.min(devicePixelRatio || 1, 2)) : 1
 
+const STEPS = [0.1, 0.6, 0.99]   // every value that a component compares p with
+
 export interface Dive {
   canvasRef: RefObject<HTMLCanvasElement | null>
   engine: RefObject<DiveEngine | null>
-  p: number // quantized to 0.01 (re-render budget); engine.current.progress is exact
+  p: number // changes only when it crosses one of STEPS, so a dive does not re-render the page on every frame; engine.current.progress is exact
   ready: boolean   // every texture is up (the desert waits for this before it builds its own engine)
   shown: boolean   // the backplate is up: the scene can be faded in
   onFrame(cb: (f: FrameInfo) => void): () => void
@@ -38,8 +40,8 @@ export function useDive(config: DiveConfig, active: boolean, wait = false): Dive
     let q = -1
     e.onFrame(f => {
       for (const cb of cbs.current) cb(f)
-      const qq = Math.round(f.p * 100)
-      if (qq !== q) { q = qq; setP(qq / 100) }
+      const now = STEPS.filter(s => f.p >= s).length
+      if (now !== q) { q = now; setP(f.p) }
     })
     const onMove = (ev: PointerEvent) => { if (!MOBILE) e.setPointer(ev.clientX / innerWidth - 0.5, ev.clientY / innerHeight - 0.5) }   // a finger is not a cursor: no parallax wobble under a swipe
     const ro = new ResizeObserver(() => e.resize(scale(canvasRef.current!)))   // the canvas's own box: the viewport, or a slot on another scene's glass

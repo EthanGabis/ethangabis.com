@@ -18,7 +18,7 @@ const OVERSCAN = 1.015, PARALLAX = 0.008, MAX_LAYERS = 8
 const NAME_END = 0.527
 const AMP: Partial<Record<LayerKind, number>> = { sky: 0.10, mtn: 0.25, mid: 0.55 } // default cursor parallax amplitude per kind (fraction of the front's)
 const PAN_K = 13   // 1/s: the sideways glide from computer to computer (about half a second)
-const RISE = 0.15, RISE_MS = 1100   // how far below its place a name starts (fraction of the painting's height), and how long it takes
+const HOLE = { px: 28, k: 0.08 }   // the glass hides the painting: nothing is drawn there, up to this far inside its edge (px: past the blur's reach; k: of its size, past its round corners)
 const UNIT = { lake: 1, plate: 2, det: 3, name: 4, layer0: 5 } // texture units (0 = the scene FBO)
 
 type Target = { id: string; quad: Quad; coverSize?: [number, number]; layer: number; straighten?: { start: number; end: number }; radius?: number[]; amp: number; pk: number; matrix: string; clip: string; coverMatrix: string; paneMatrix: string; coverSrc: M3; coverRect: number[][]; R: number[][]; Rsrc: M3; slot: [number, number] }
@@ -34,7 +34,7 @@ export class DiveEngine {
   private L: DiveLayer[]; private exp: number[]; private amp: number[]; private pk: number[]; private plateAt: number
   private zArr: Float32Array; private panArr: Float32Array
   private pan = 0; private panV = 0; private panTo: number | null = null; private panAt = 0
-  private nameAt = -1; private nameBand = 1; private band0 = 1; private nameCrop = -1; private marked = false; private risen = false; private rise = 0; private riseFrom = 0; private riseAt = 0; private nameT = 0
+  private nameAt = -1; private nameBand = 1; private band0 = 1; private nameCrop = -1; private marked = false; private nameT = 0
   private focus: Target; private targets: Target[]
   private imgAspect = 16 / 9; private plateW = 3840; private texReady = false; private units: WebGLTexture[] = []; private whole = false; private planes = 0; private det = false
   private vw = 1; private vh = 1; private dpr = 1; private scale = 1; private lnZmax = 1; private srcRect: M3 = I3; private over: number; private parallax: number
@@ -43,7 +43,7 @@ export class DiveEngine {
   private quality = 1; private qAt = 0; private qTries = 0; private qFixed = false; private gapEma = 16.7; private lastLoop = 0   // adaptive render scale (see adapt())
   private mipOn = true   // the scene texture's filter currently expects a mip chain
   private parTarget = [0, 0]; private par = [0, 0]; private parUV = [0, 0]; private zoom = 1; private H: M3 = I3
-  private active = false; private ambient = false; private idle = false; private lastDraw = 0; private raf = 0; private disposed = false
+  private active = false; private idle = false; private lastDraw = 0; private raf = 0; private disposed = false
   private cbs = new Set<(f: FrameInfo) => void>()
   private reduced: boolean
   private canvas: HTMLCanvasElement; private cfg: DiveConfig
@@ -68,8 +68,8 @@ export class DiveEngine {
     this.targets = cfg.targets.map(t => { const [w, h] = t.coverSize ?? [1, 1], layer = t.layer ?? N - 1; return { ...t, layer, amp: this.amp[layer], pk: this.pk[layer], matrix: '', clip: 'none', coverMatrix: '', paneMatrix: '', coverSrc: basisToPoints([[0, 0], [w, 0], [w, h], [0, h]]), coverRect: [], R: [], Rsrc: I3, slot: [1, 1] } })
     this.focus = this.targets.find(t => t.id === cfg.focusTargetId) ?? this.targets[0]
 
-    this.S = this.program(sceneFrag(L, !!cfg.lake, !!cfg.detail), ['uPlate', 'uLake', 'uName', 'uDet', ...L.map((_, i) => `uL${i}`), ...L.flatMap((l, i) => l.ground ? [`uG${i}`] : []), 'uNameA', 'uNameBand', 'uNameY', 'uNameAt', 'uRes', 'uCov', 'uDpr', 'uImgAspect', 'uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP', 'uZoom', 'uMag', 'uFocusE', 'uPlateE', 'uPlanes', 'uFocus', 'uPar', 'uTime', 'uDetRect', 'uDetW', 'uDetScale', 'uBezel', 'uDof', 'uMoon', 'uHorizon'])
-    this.P = this.program(postFrag(cfg.lite ? 8 : 16), ['uScene', 'uRes', 'uDpr', 'uFpx', 'uDof', 'uTime', 'uFade', 'uHinv'])
+    this.S = this.program(sceneFrag(L, !!cfg.lake, !!cfg.detail), ['uPlate', 'uLake', 'uName', 'uDet', ...L.map((_, i) => `uL${i}`), ...L.flatMap((l, i) => l.ground ? [`uG${i}`] : []), 'uNameA', 'uNameBand', 'uNameAt', 'uRes', 'uCov', 'uDpr', 'uImgAspect', 'uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP', 'uZoom', 'uMag', 'uFocusE', 'uPlateE', 'uPlanes', 'uFocus', 'uPar', 'uTime', 'uDetRect', 'uDetW', 'uDetScale', 'uBezel', 'uDof', 'uMoon', 'uHorizon', 'uHole'])
+    this.P = this.program(postFrag(cfg.lite ? 8 : 16), ['uScene', 'uRes', 'uDpr', 'uFpx', 'uDof', 'uTime', 'uFade', 'uHinv', 'uHole'])
     const vbo = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
@@ -346,13 +346,6 @@ export class DiveEngine {
     else { if (this.panTo == null) this.panAt = performance.now(); this.panTo = v; this.panV = v0 }
     this.relayoutName(); this.wake()
   }
-  // the names (cfg.marks) come up from behind the ground, or go back down
-  raise(on: boolean) {
-    if (on === this.risen) return
-    this.risen = on; this.riseFrom = this.rise; this.riseAt = performance.now()
-    if (this.reduced) { this.rise = on ? 1 : 0; this.riseAt = 0 }
-    this.wake()
-  }
   onFrame(cb: (f: FrameInfo) => void) { this.cbs.add(cb); return () => { this.cbs.delete(cb) } }
   getOverlayMatrix(id: string) { return this.targets.find(t => t.id === id)?.matrix ?? '' }
   getOverlaySlot(id: string) { return this.targets.find(t => t.id === id)?.slot ?? [this.vw, this.vh] } // map mode: the slot's layout size (the focus straightens onto its R-sized slot, then IS the viewport)
@@ -367,8 +360,6 @@ export class DiveEngine {
   projectQuad(id: string) { const t = this.targets.find(t => t.id === id)!; return this.projectTarget(t, this.zoom, this.parUV).map(q => warp(this.H, q)) }
   start() { this.active = true; this.wake() }
   stop() { this.active = false }
-  // a nested scene is a still picture while its glass is small; the scene around it asks for motion before the arrival
-  setAmbient(on: boolean) { if (on !== this.ambient) { this.ambient = on; this.wake() } }
   dispose() {   // frees GL objects but keeps the context alive: a remount (HMR) reuses the same canvas
     this.disposed = true; cancelAnimationFrame(this.raf); this.raf = 0; this.cbs.clear(); clearTimeout(this.nameT)
     const gl = this.gl
@@ -410,7 +401,13 @@ export class DiveEngine {
     // the glass hides nearly all of it, so the picture holds still until the next input.
     const wait = !this.idle ? 0 : this.p > 0.7 ? Infinity : 30
     if (now - this.lastDraw >= wait) { this.lastDraw = now; this.idle = true; this.idle = this.frame(now) && this.idle }
-    if (this.active || this.ambient || !this.idle) this.raf = requestAnimationFrame(this.loop)
+    if (this.active || !this.idle) this.raf = requestAnimationFrame(this.loop)
+  }
+  // the glass, drawn in on every side; a point when it is too small to matter
+  private hole(q: number[][], px: number) {
+    const c = q.reduce((a, v) => [a[0] + v[0] / 4, a[1] + v[1] / 4], [0, 0]), w = Math.min(...[0, 1, 2, 3].map(i => Math.hypot(q[i][0] - q[(i + 1) % 4][0], q[i][1] - q[(i + 1) % 4][1]))) / 2
+    const k = Math.max(0, 1 - px / w - (this.focus.radius ? HOLE.k : 0))
+    return new Float32Array(q.flatMap(v => [c[0] + (v[0] - c[0]) * k, c[1] + (v[1] - c[1]) * k]))
   }
   private frame(now: number): boolean {
     const { gl, canvas, cfg, cov, vw, vh } = this
@@ -429,8 +426,7 @@ export class DiveEngine {
 
     const dof = this.reduced ? 0 : smooth(0.15, 0.8, p)
     const fade = smooth(0.93, 1.0, p)
-    if (this.riseAt) { const t = Math.min((now - this.riseAt) / (this.risen ? RISE_MS : RISE_MS / 3), 1), e = 1 - (1 - t) ** 4; this.rise = this.riseFrom + ((this.risen ? 1 : 0) - this.riseFrom) * e; if (t >= 1) this.riseAt = 0 }
-    const nameA = (1 - smooth(0.45, 0.8, p)) * (cfg.marks ? smooth(0, 0.35, this.rise) : 1)
+    const nameA = 1 - smooth(0.45, 0.8, p)
     const z = (i: number) => Math.pow(zoom, this.exp[i])
     const time = this.reduced ? 0 : now / 1000
 
@@ -457,10 +453,10 @@ export class DiveEngine {
       gl.uniform1f(S.uPlanes, this.planes); gl.uniform1f(S.uPlateE, this.exp[at])
       gl.uniform1fv(S.uZ, this.zArr); gl.uniform1fv(S.uPanL, this.panArr); gl.uniform1f(S.uZoom, zoom); gl.uniform1f(S.uMag, mag)
       gl.uniform1f(S.uZp, z(at)); gl.uniform1f(S.uAmpP, this.amp[at]); gl.uniform1f(S.uPanP, this.pan * this.pk[at]); gl.uniform1f(S.uMagP, mag * z(at)); gl.uniform1f(S.uFocusE, this.exp[this.focus.layer])
-      gl.uniform2f(S.uFocus, F[0], F[1]); gl.uniform2f(S.uPar, parUV[0], parUV[1])
+      gl.uniform2fv(S.uHole, this.hole(quad, HOLE.px)); gl.uniform2f(S.uFocus, F[0], F[1]); gl.uniform2f(S.uPar, parUV[0], parUV[1])
       gl.uniform1f(S.uTime, time)
       gl.uniform1f(S.uDof, dof)
-      gl.uniform1f(S.uDetW, this.det ? smooth(0.35, 0.6, p) : 0); gl.uniform1f(S.uNameA, nameA); gl.uniform1f(S.uNameY, cfg.marks ? (1 - this.rise) * RISE : 0)
+      gl.uniform1f(S.uDetW, this.det ? smooth(0.35, 0.6, p) : 0); gl.uniform1f(S.uNameA, nameA)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
       // The mip chain (a full rebuild over ~7 M px) exists only for the defocus gather, so it is built only while there IS
@@ -474,7 +470,7 @@ export class DiveEngine {
       gl.viewport(0, 0, canvas.width, canvas.height)
       gl.uniform2f(P.uRes, vw, vh); gl.uniform1f(P.uDpr, this.dpr); gl.uniform2f(P.uFpx, fpx[0], fpx[1])
       gl.uniform1f(P.uDof, dof); gl.uniform1f(P.uTime, now / 1000); gl.uniform1f(P.uFade, fade)
-      gl.uniformMatrix3fv(P.uHinv, true, Hinv)
+      gl.uniformMatrix3fv(P.uHinv, true, Hinv); gl.uniform2fv(P.uHole, this.hole(T, 3))
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     }
 
@@ -494,7 +490,7 @@ export class DiveEngine {
     const info: FrameInfo = { p, zoom, H, s, targetId: this.focus.id, quad, cover: area(clipRect(T, vw, vh)) / (vw * vh) }
     for (const cb of this.cbs) cb(info)
 
-    const still = Math.abs(this.targetP - p) < 1e-4 && Math.hypot(parTarget[0] - par[0], parTarget[1] - par[1]) < 1e-4 && this.panTo == null && !this.riseAt
+    const still = Math.abs(this.targetP - p) < 1e-4 && Math.hypot(parTarget[0] - par[0], parTarget[1] - par[1]) < 1e-4 && this.panTo == null
     return still && this.texReady
   }
 }
