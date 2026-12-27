@@ -196,7 +196,7 @@ addEventListener('touchmove', e => {
     const dx = t.clientX - sx, dy = t.clientY - sy; if (Math.hypot(dx, dy) < 8) return
     // sideways means something only at the row of computers, and just before it; anywhere else a thumb's crooked start is still a dive
     axis = (level === 'desert' ? p < 0.01 : p > 0.6) && Math.abs(dx) > Math.abs(dy) ? 'h' : 'v'; ty = sy + clamp(dy, -8, 8)
-    if (axis === 'h') { sx = t.clientX; trail = [[now, sx]]; slide('start', 0) }
+    if (axis === 'h') { sx += clamp(dx, -8, 8); trail = [[trail[0][0], sx]]; slide('start', 0) }   // a busy phone can give a whole swipe as one step: it still counts
     else if (!locked && Math.abs((tw?.to ?? goal ?? p) - p) > MOTION.near) { tw = null; goal = null; vel = 0; pending = 0 }
   }
   if (axis === 'h') { trail = [...trail.filter(q => now - q[0] < 80), [now, t.clientX]]; return slide('move', t.clientX - sx) }

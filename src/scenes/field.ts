@@ -45,14 +45,14 @@ export const firstOf = (stop: number) => SEATS.filter(s => s.stop === stop).at(-
 export const HOME = firstOf(0).id
 export const STAMPS = SEATS.map(s => s.stamp).sort((a, b) => a.to[1] - b.to[1])   // back to front
 
-// The names stand in the sky behind the ridge, and move with the far dunes. Each one stands with its feet just behind the highest
-// part of the ridge in front of it, and above the top of its own computer. RIDGE: the ridge's row at 33 even steps across the painting.
+// The names stand in the sky behind the ridge, and move with the far dunes. Each one stands clear of the highest part of
+// the ridge in front of it, which hides no more than the tail of a g, and above the top of its own computer. RIDGE: the ridge's row at 33 even steps across the painting.
 export const FAR = 0.92
 const RIDGE = [0.566, 0.559, 0.558, 0.563, 0.561, 0.552, 0.549, 0.546, 0.539, 0.536, 0.536, 0.543, 0.54, 0.528, 0.499, 0.49, 0.473, 0.46, 0.474, 0.488, 0.482, 0.502, 0.526, 0.538, 0.549, 0.557, 0.55, 0.542, 0.539, 0.544, 0.553, 0.561, 0.563]
 const ridge = (x: number) => { const m = Math.abs(((x % 2) + 2) % 2), u = (m > 1 ? 2 - m : m) * 32, i = Math.min(31, Math.floor(u)); return RIDGE[i] + (RIDGE[i + 1] - RIDGE[i]) * (u - i) }
 const base = (stop: number, dx: number) => {
   const x = 0.5 + FAR * (offset(stop) + dx)
-  return Math.min(...[-0.1, -0.05, 0, 0.05, 0.1].map(d => ridge(x + d) + 0.012), ...SEATS.filter(s => s.stop === stop).map(s => s.top - 0.012))
+  return Math.min(...[-0.1, -0.05, 0, 0.05, 0.1].map(d => ridge(x + d) - 0.022), ...SEATS.filter(s => s.stop === stop).map(s => s.top - 0.012))
 }
 const name = (stop: number, paint: Mark['paint']): Mark => {   // sink: how far it goes down until the ground hides all of it
   const x = 0.5 + FAR * offset(stop), cap = PROJECTS[stop].cap ?? 0.069, baseline = base(stop, 0)

@@ -189,26 +189,21 @@ export function Desert({ dive, active, lit, around, mobile, onState }: { dive: D
     }
     set(); addEventListener('resize', set); return () => removeEventListener('resize', set)
   }, [mobile, dive.shown]) // eslint-disable-line react-hooks/exhaustive-deps
-  // A name comes up from behind the dunes when its computer arrives in the picture, and goes down when it leaves. It also takes the
-  // style of one computer of its project: the one in the middle of a phone, or under the pointer. A pointer that only passes does not start it.
+  // Where one stop fills the screen, a name comes up from behind the dunes when its computer arrives, goes down when it leaves, and
+  // takes the style of the computer in the middle. Where several are in view the names stand still in the sky.
   const showNames = (now?: boolean) => {
-    const v = vis(), pan = panAt(places(), goal.current), mine = goal.current < 0 ? 0 : seat(st.current.target).stop
-    dive.engine.current?.showNames(i => narrow(v) ? i === mine : Math.abs(offset(i) - pan) < v / 2 + 0.02, now)
+    const mine = goal.current < 0 ? 0 : seat(st.current.target).stop
+    dive.engine.current?.showNames(i => wide() || i === mine, now || wide())
   }
-  useEffect(() => { if (active) showNames() }, [active, row]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { showNames(true) }, [dive.shown]) // eslint-disable-line react-hooks/exhaustive-deps
+  const plainName = () => { if (named.current >= 0) dive.engine.current?.setName(named.current, named.current, true); named.current = -1 }   // back to the project's own
+  useEffect(() => { showNames(!active) }, [active, row, dive.shown]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!active) return
-    const w = wide(), id = w ? hover : row.at < 0 ? null : places()[row.at]?.id, own = id ? ownName(id) : -1
-    if (id && own < 0 && !w) return
-    const t = setTimeout(() => {
-      const e = dive.engine.current, was = named.current, stop = id ? seat(id).stop : -1; if (!e) return
-      if (was >= 0 && was !== stop) e.setName(was, was)   // back to the project's own
-      if (id) e.setName(stop, own < 0 ? stop : own)
-      named.current = id && own >= 0 ? stop : -1
-    }, w ? 90 : 0)
-    return () => clearTimeout(t)
-  }, [active, hover, row]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (wide()) return plainName()
+    const id = row.at < 0 ? null : places()[row.at]?.id, own = id ? ownName(id) : -1, e = dive.engine.current, was = named.current
+    if (!e || (id && own < 0)) return
+    if (id) e.setName(named.current = seat(id).stop, own); else if (was >= 0) { e.setName(was, was); named.current = -1 }
+  }, [active, row]) // eslint-disable-line react-hooks/exhaustive-deps
   // the text comes in with the zoom itself: it stands where the finger has brought it, forward or back
   const near = useRef({ text: FAINT, car: FAINT })
   const veil = () => {
@@ -231,8 +226,8 @@ export function Desert({ dive, active, lit, around, mobile, onState }: { dive: D
     const e = dive.engine.current; if (!e || here.current) return
     const home = panAt(places(), startOf(vis())), k = smooth(0.45, 1, p), xs = quad.map(q => warp(H, q)[0]), l = Math.max(xs[0], xs[3]), r = Math.min(xs[1], xs[2])
     const seen: [number, number] = k > 0 ? [clamp(-l / (r - l) - 0.06, 0, 1), clamp((innerWidth - l) / (r - l) + 0.06, 0, 1)] : [0, 1]
-    e.approach(REDUCED ? 1 : smooth(0.48, 0.96, p), home + (left.current - home) * k, seen)
-    if (p < 0.48 && named.current >= 0) { e.setName(named.current, named.current, true); named.current = -1 }   // behind the dunes: the next time it comes up as the project's own
+    e.approach(REDUCED || wide() ? 1 : smooth(0.48, 0.96, p), home + (left.current - home) * k, seen)
+    if (p < 0.48) plainName()   // behind the dunes: the next time it comes up as the project's own
     if (p > 0) return
     dive.rest(); left.current = home   // back at the start: the first one is next again
     const start = startOf(vis()); if (goal.current !== start) { goal.current = start; setRow(r => ({ ...r, at: start })); showNames(true) }
