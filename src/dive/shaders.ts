@@ -137,12 +137,16 @@ vec3 stars(sampler2D tex, vec2 tuv, vec3 col, vec2 uv, float planePx) {
   if (uv.y > uHorizon) return col;
   vec2 dm = (uv - uMoon.xy) * vec2(uImgAspect, 1.0); float mk = smoothstep(1.6, 1.8, length(dm) / max(uMoon.z * uImgAspect, 1e-4));
   if (mk < 0.001) return col;
-  vec2 ts = vec2(textureSize(tex, 0)); float c0 = lum(textureLod(tex, tuv, 0.0).rgb), nb = 0.0;
-  for (int k = 0; k < 9; k++) { if (k == 4) continue; nb += lum(textureLod(tex, tuv + (vec2(k % 3, k / 3) - 1.0) / ts, 0.0).rgb); }
-  float pt = smoothstep(0.05, 0.15, c0 - nb / 8.0) * smoothstep(0.15, 0.3, c0), h = hash(floor(tuv * ts / 3.0));   // measured: stars' high-pass median .10, the moon's < .05
-  float sp = sparkle(vnoise(tuv * ts / 6.0)) * pt * mk;   // the phase from a smooth field, not the hash cell — a speck straddling two cells must never bloom in half
-  col *= (1.0 + 0.12 * sin(uTime * (0.6 + 2.0 * h) + 6.2832 * h) * pt * mk + ${flt(SPARKLE.gain - 1)} * sp * (0.7 + 0.6 * h)) * mix(vec3(1.0), vec3(0.92, 0.98, 1.12), sp);
+  vec2 ts = vec2(textureSize(tex, 0)); float c0 = lum(textureLod(tex, tuv, 0.0).rgb);
+  if (c0 > 0.15) {   // nearly all of the sky is darker, and has no speck to look for
+    float nb = 0.0;
+    for (int k = 0; k < 9; k++) { if (k == 4) continue; nb += lum(textureLod(tex, tuv + (vec2(k % 3, k / 3) - 1.0) / ts, 0.0).rgb); }
+    float pt = smoothstep(0.05, 0.15, c0 - nb / 8.0) * smoothstep(0.15, 0.3, c0), h = hash(floor(tuv * ts / 3.0));   // measured: stars' high-pass median .10, the moon's < .05
+    float sp = sparkle(vnoise(tuv * ts / 6.0)) * pt * mk;   // the phase from a smooth field, not the hash cell — a speck straddling two cells must never bloom in half
+    col *= (1.0 + 0.12 * sin(uTime * (0.6 + 2.0 * h) + 6.2832 * h) * pt * mk + ${flt(SPARKLE.gain - 1)} * sp * (0.7 + 0.6 * h)) * mix(vec3(1.0), vec3(0.92, 0.98, 1.12), sp);
+  }
   float lm = lum(col);
+  if (lm >= 0.3) return col;
   vec2 q = uv * vec2(uImgAspect, 1.0) * 160.0, i = floor(q), f = fract(q); float cellPx = planePx / 160.0;
   float acc = 0.0, xr = 0.0, blm = 0.0, hl = min(${flt(SPARKLE.crossLen / 2)}, cellPx) / cellPx;   // arm half-length, cell units, capped at the loop's reach
   for (int k = 0; k < 9; k++) {   // the 3×3 cells around this pixel — a dot never reaches a cell away, a cross arm reaches exactly one

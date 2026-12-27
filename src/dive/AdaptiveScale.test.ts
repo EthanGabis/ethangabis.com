@@ -17,11 +17,14 @@ describe('on a desktop', () => {
     run(scale, 1000, 20, 16.7)
     expect(scale.value).toBe(1)
   })
-  it('goes down when frames are late, one step at a time', () => {
+  it('goes down after late frames, one step at a time, and never in a movement', () => {
     const scale = new AdaptiveScale(false)
-    const now = run(scale, 1000, 2.5, 33)
+    let now = run(scale, 1000, 2.5, 33)
+    expect(scale.value).toBe(1)
+    now = run(scale, now, 1, 16.7, still)
     expect(scale.value).toBe(0.8)
-    run(scale, now, 5, 33)
+    now = run(scale, now, 5, 33)
+    run(scale, now, 1, 16.7, still)
     expect(scale.value).toBe(0.65)
   })
   it('does not go down for one long frame', () => {
@@ -31,14 +34,16 @@ describe('on a desktop', () => {
     run(scale, now, 5, 16.7)
     expect(scale.value).toBe(1)
   })
-  it('tries to go up at most twice', () => {
+  it('waits longer for each try to go up, but always gets there', () => {
     const scale = new AdaptiveScale(false)
-    let now = 1000
-    for (let i = 0; i < 5; i++) {
-      now = run(scale, now, 8, 33)
-      now = run(scale, now, 8, 16.7, still)
-    }
-    expect(scale.value).toBe(0.65)
+    let now = run(scale, 1000, 3, 33)
+    now = run(scale, now, 7, 16.7, still)
+    expect(scale.value).toBe(1)
+    now = run(scale, now, 3, 33)
+    now = run(scale, now, 7, 16.7, still)
+    expect(scale.value).toBe(0.8)
+    run(scale, now, 6, 16.7, still)
+    expect(scale.value).toBe(1)
   })
   it('ignores the slow frames of a hidden tab', () => {
     const scale = new AdaptiveScale(false)

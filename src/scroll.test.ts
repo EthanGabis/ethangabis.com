@@ -19,9 +19,14 @@ beforeEach(async () => {
   )
 })
 
+const wheelEvent = (deltaY: number) => {
+  const event = new WheelEvent('wheel', { deltaY, cancelable: true })
+  Object.defineProperty(event, 'timeStamp', { value: performance.now() }) // the clock of the test
+  return event
+}
 const wait = (ms: number) => vi.advanceTimersByTime(ms)
 const wheel = (deltaY: number) => {
-  dispatchEvent(new WheelEvent('wheel', { deltaY, cancelable: true }))
+  dispatchEvent(wheelEvent(deltaY))
   wait(FRAME)
 }
 // the fingers push, and then the trackpad sends its own momentum, for longer than the glide takes
@@ -30,6 +35,76 @@ const trackpad = (push: number[]) => {
   for (let delta = push[push.length - 1]; Math.abs(delta) > 0.5; delta *= 0.975) wheel(delta)
 }
 const flick = [4, 12, 25, 38, 45, 45]
+// what the wheels really send: [px of each event, ms between two of them]
+const gestures: Record<string, [number[], number]> = {
+  'the slowest notch of a mouse': [[4], 0],
+  'a mouse that speeds up': [[4, 9, 16, 22], 60],
+  'a smooth mouse wheel': [[1, 1, 2, 3, 4, 5, 5, 4, 3, 3, 2, 1], 12],
+  'a light swipe': [[1, 2, 4, 7, 9, 10, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1], 8],
+  'a short flick': [[3, 9, 18, 22, 20, 17, 14, 11, 8, 5, 3, 1], 8],
+  'a violent flick': [[10, 40, 90, 140, 160, 150, 120, 90, 60, 40, 20, 10, 5, 2], 8],
+  'a slow drag': [Array<number>(75).fill(5), 8],
+}
+const play = ([deltas, every]: [number[], number]) => {
+  for (const deltaY of deltas) {
+    dispatchEvent(wheelEvent(deltaY))
+    wait(every)
+  }
+}
+
+it.each(Object.entries(gestures))('%s is one step, and never turns back', (_, gesture) => {
+  const seen: number[] = []
+  scroll.bind(
+    'desert',
+    0,
+    v => seen.push((p = v)),
+    () => {},
+    [0, 0.82, 1],
+  )
+  play(gesture)
+  wait(3000)
+  expect(p).toBe(0.82)
+  expect(seen).toEqual(seen.toSorted((a, b) => a - b))
+})
+it('a wheel is as quick as a click', () => {
+  scroll.tween(0.82)
+  wait(200)
+  const click = p
+  scroll.bind(
+    'meadow',
+    0,
+    v => (p = v),
+    () => {},
+    [0, 0.82, 1],
+  )
+  wheel(120)
+  wait(200 - FRAME)
+  expect(p).toBeGreaterThanOrEqual(click)
+})
+it('a push the other way turns the glide around', () => {
+  play(gestures['a light swipe'])
+  wait(150)
+  expect(p).toBeGreaterThan(0.1)
+  play([[-2, -5, -9, -8, -5, -2], 8])
+  wait(3000)
+  expect(p).toBe(0)
+})
+it('a new swipe counts while the last one still has momentum', () => {
+  trackpad(flick.map(v => v / 2))
+  expect(p).toBe(0.82)
+  for (const delta of [2, 5, 9, 9, 6, 3]) wheel(delta)
+  wait(3000)
+  expect(p).toBe(1)
+})
+it('an arrow key is one step', () => {
+  const press = (key: string) => dispatchEvent(new KeyboardEvent('keydown', { key }))
+  press('ArrowDown')
+  wait(3000)
+  expect(p).toBe(0.82)
+  press('ArrowUp')
+  wait(3000)
+  expect(p).toBe(0)
+})
 
 it('one flick on a trackpad is one step, and its momentum does nothing more', () => {
   const seen: number[] = []
@@ -48,9 +123,8 @@ it('one flick on a trackpad is one step, and its momentum does nothing more', ()
   wait(3000)
   expect(p).toBe(1)
 })
-it('a small push goes back', () => {
-  for (const delta of [3, 5, 5, 4]) wheel(delta)
-  expect(p).toBeGreaterThan(0)
+it('a hand that only rests on the trackpad moves nothing', () => {
+  for (const delta of [1, 2, 2, 1]) wheel(delta)
   wait(3000)
   expect(p).toBe(0)
 })
@@ -77,4 +151,27 @@ it('does not move while a page has the wheel', () => {
   trackpad(flick)
   wait(1000)
   expect(p).toBe(0)
+})
+it('knows the end of the push that opened a page from a new one', () => {
+  scroll.tween(0.82)
+  wait(3000)
+  flick.forEach(wheel)
+  const old = (deltaY: number) => {
+    wait(FRAME)
+    return scroll.isOldPush(wheelEvent(deltaY))
+  }
+  expect([40, 30, 20, 12, 7, 4, 2].every(old)).toBe(true)
+  expect([5, 9, 14].some(delta => !old(delta))).toBe(true)
+  wait(1000)
+  expect(old(3)).toBe(false)
+})
+it('late frames, which give many events as one, do not look like a new push', () => {
+  flick.forEach(wheel)
+  for (let delta = 45; delta > 1; delta *= 0.8) {
+    wheel(delta)
+    wait(FRAME * 3)
+    wheel(delta * 4)
+  }
+  wait(3000)
+  expect(p).toBe(0.82)
 })

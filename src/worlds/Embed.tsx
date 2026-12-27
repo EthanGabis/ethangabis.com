@@ -2,6 +2,7 @@ import { useEffect, useState, type RefObject } from 'react'
 import { BLEED } from '../bleed'
 import { listen } from '../listen'
 import { MOBILE } from '../mobile'
+import { scroll } from '../scroll'
 
 // The room that an embedded page keeps in its top row for the site's two buttons (.bar in index.css), in px.
 const ROOM = { wide: { left: 98, right: 112, top: 68 }, narrow: { left: 50, right: 50, top: 64 } }
@@ -28,6 +29,29 @@ function passEscape(page: Window) {
     })
     if (frame.contentDocument?.readyState === 'complete') passEscape(frame.contentWindow!)
   }
+}
+
+// The push that opened the page does not scroll it as well. The first new one ends this, and then the page is on its own: a
+// listener that can stop a scroll makes every scroll wait for it.
+export function holdWheel(frames: Iterable<HTMLIFrameElement>) {
+  const pages: Window[] = []
+  const add = (page: Window | null) => {
+    if (!page?.document) return
+    pages.push(page)
+    page.document
+      .querySelectorAll('iframe')
+      .forEach(frame => frame.contentDocument && add(frame.contentWindow))
+  }
+  for (const frame of frames) if (frame.contentDocument) add(frame.contentWindow)
+  const onWheel = (ev: WheelEvent) => {
+    if (!scroll.isOldPush(ev)) return stop()
+    ev.preventDefault()
+    ev.stopImmediatePropagation()
+  }
+  const how = { capture: true, passive: false }
+  const stop = () => pages.forEach(page => page.removeEventListener('wheel', onWheel, how))
+  pages.forEach(page => page.addEventListener('wheel', onWheel, how))
+  return stop
 }
 
 interface Props {

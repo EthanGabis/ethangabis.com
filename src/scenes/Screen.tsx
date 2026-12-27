@@ -4,6 +4,7 @@ import type { Dive } from '../dive/useDive'
 import { MOBILE } from '../mobile'
 import { labelOf, PROJECTS } from '../projects'
 import { REDUCED } from '../reduced'
+import { holdWheel } from '../worlds/Embed'
 import { PASS, type Feed } from '../worlds/shared'
 import type { Seat } from './field'
 
@@ -55,6 +56,10 @@ export function Screen({ seat, dive, onFrame, arrived, powered, covered, chosen,
     const timer = setTimeout(() => setPainted(true), PAINT_AFTER)
     return () => clearTimeout(timer)
   }, [alwaysPainted, chosen])
+
+  useEffect(() => {
+    if (arrived) return holdWheel(world.current!.querySelectorAll('iframe'))
+  }, [arrived])
 
   // 'dark' is the state before the first time that it is on, and has no animation
   const [phase, setPhase] = useState<'dark' | 'on' | 'off'>('dark')
