@@ -2,7 +2,7 @@
 #   base = the local blue under the streaks (per-channel minimum over a window WIDER than any streak, sky-only, then a
 #          normalised blur so the ridge never bleeds in); damped = base + (img - base) * K   (K = cloud contrast kept)
 #   then HSV-style: value * VK, saturation * SK  (a brighter, slightly less inky blue)
-# usage: python tools/sky-damp.py <src> <mask> <K> <VK> <SK> <out> [preview.jpg]
+# usage: python tools/painting/sky-damp.py <src> <mask> <K> <VK> <SK> <out> [preview.jpg]
 import sys, numpy as np
 from PIL import Image
 from scipy.ndimage import minimum_filter1d, gaussian_filter, maximum_filter

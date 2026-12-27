@@ -17,13 +17,13 @@ The site is React and TypeScript, with a small WebGL2 engine written for it. It 
 
 **A flat painting with depth.** Each painting is cut into planes. During a dive, every plane zooms at its own rate: `zoom^e`, where `e` is about 0.3 for the sky and 1 for the target. The ground has one rate per row, so the grass under the desk moves with the desk ([`shaders.ts`](src/dive/shaders.ts)).
 
-**Focus follows depth.** The blur of a plane depends only on its distance from the target. One object is never half sharp.
+**Focus follows depth.** Every plane has one blur for its whole surface, from its distance to the target and its enlargement. So one object is never half sharp.
 
 **The screen becomes the page.** The monitor is painted at an angle. In the second half of a dive, a homography turns it square to the viewer until it is exactly the window. The next scene is already live on it, so there is no cut ([`DiveEngine.ts`](src/dive/DiveEngine.ts), [`math.ts`](src/dive/math.ts)).
 
 **One scroll.** Wheel, touch, keys and clicks all move one progress value. It follows the hand with no smoothing, then glides to the next stop at the hand's own speed. One gesture is one step ([`scroll.ts`](src/scroll.ts)).
 
-**Only what you see draws.** A page can hold six live canvases. Each one stops when something covers it, and a scene at rest draws 30 times a second. The render scale drops when frames are late. Add `?debug` to the address to see the numbers.
+**Only what you see draws.** A page can hold six live canvases. A scene stops when the next one covers it, and at rest it draws 30 times a second. The render scale drops when frames are late ([`AdaptiveScale.ts`](src/dive/AdaptiveScale.ts)). Add `?debug` to the address to see the numbers.
 
 With "reduce motion" on, each scroll or click goes straight to the next picture.
 
@@ -46,28 +46,28 @@ Add an entry to `PROJECTS` in [`src/projects.tsx`](src/projects.tsx):
 
 Every screen has the same layout and the same movement: a title and the `tag`, then up close the name and the `text`. The title is the `label` of the computer, and “Website” without one. Keep the `tag` under 40 characters: it has three lines on the small screen.
 
-A project can have two computers, side by side. A computer can bring its own page (`world`) and its own style for the name (`mark`). In a development build, `?projects=8` fills the desert with stand-ins.
+A project can have two computers, side by side. A computer can bring its own page (`world`) and its own style for the name (`mark`). With `npm run dev`, `?projects=8` fills the desert with stand-ins.
 
 ## Run it
 
-You need Node 22 or later.
+You need Node 22.12 or later.
 
 ```bash
 npm install
 npm run dev
 ```
 
-`npm run build` makes the static site in `dist/`. `npm run lint` checks the code.
+`npm run build` checks the types and makes the static site in `dist/`. `npm test` runs the unit tests: the geometry, the scroll gestures, the render scale, and the places in the desert.
 
 ## Where things are
 
 | Path | What |
 |---|---|
-| [`src/dive/`](src/dive) | the engine: planes, shaders, camera |
+| [`src/dive/`](src/dive) | the engine: planes, shaders, camera. It knows nothing about the scenes |
 | [`src/projects.tsx`](src/projects.tsx) | the projects: the one list that the desert is made from |
-| [`src/scenes/`](src/scenes) | the meadow and the desert |
+| [`src/scenes/`](src/scenes) | the meadow and the desert: configuration, places, input |
 | [`src/worlds/`](src/worlds) | what is behind each computer's screen |
-| [`src/scroll.ts`](src/scroll.ts) | input |
+| [`src/scroll.ts`](src/scroll.ts) | wheel, touch and keys, as one progress value |
 | `public/demo`, `public/monitor` | copied from the Engram repository by `npm run sync`; change them there |
 | [`tools/painting/`](tools/painting) | the scripts that cleaned the edges of the painting's planes |
 

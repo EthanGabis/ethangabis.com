@@ -5,7 +5,7 @@
 #     t   = projection of C onto the segment M -> S_old  (0 = pure layer, 1 = pure old sky), clamped
 #     C'  = M + t * (S_new - M)                       (the same mix, now of the NEW sky)
 # Semi-transparent pixels additionally get the exact composite correction (1-a) * (S_new - S_old).
-# usage: python tools/edge-unmix.py <layer.webp> <old-sky> <new-sky> <sky-mask.png> <band> <inset> <out.webp>
+# usage: python tools/painting/edge-unmix.py <layer.webp> <old-sky> <new-sky> <sky-mask.png> <band> <inset> <out.webp>
 import sys, numpy as np
 from PIL import Image
 from scipy.ndimage import distance_transform_edt, gaussian_filter

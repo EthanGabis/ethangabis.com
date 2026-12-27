@@ -11,7 +11,7 @@
 # New alpha = the anti-aliased coverage of the fitted line. Colour for pixels that
 # gain alpha comes from the nearest original case pixel, so a filled hollow is case-coloured, never dune-coloured.
 #
-# usage: python tools/straighten-cases.py <in.webp> <out.webp> [--check]
+# usage: python tools/painting/straighten-cases.py <in.webp> <out.webp> [--check]
 import sys, numpy as np
 from PIL import Image
 from scipy.ndimage import label, binary_dilation, distance_transform_edt

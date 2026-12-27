@@ -2,7 +2,7 @@
 # silhouette's outermost pixels (semi-transparent ones and the last opaque row), which reads as a dark hairline once the
 # sky changes. Contaminated = within 8 px of the sky AND (semi-transparent OR blue-dominant), plus every semi-transparent
 # pixel anywhere; each takes the colour of the nearest clean opaque pixel. Alpha is untouched.
-# usage: python tools/decontaminate.py <in.webp> <sky-mask.png> <out.webp> [band px=8] [blue excess=25] [cut]
+# usage: python tools/painting/decontaminate.py <in.webp> <sky-mask.png> <out.webp> [band px=8] [blue excess=25] [cut]
 #   `cut`: blue pixels in the band are sky the cutout swallowed — they become transparent (1 px feather) instead of recoloured
 #   mountain: band 120 / excess 70 (the cutout swallowed sky wedges; nothing on it is that blue) · hills: 8 / 25 (the lake is blue)
 import sys, numpy as np

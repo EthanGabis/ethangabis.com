@@ -1,5 +1,5 @@
 """The desert without its computers: the flat picture that the scene starts with. The engine places the computers on it.
-It is the sky plane (drawn 6% large, as in Desert.tsx) with the dunes plane on top, for both sizes of the painting."""
+It is the sky plane (drawn 6% large, as in src/scenes/desertConfig.ts) with the dunes plane on top, for both sizes of the painting."""
 import sys
 from PIL import Image
 

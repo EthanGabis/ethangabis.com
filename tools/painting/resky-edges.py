@@ -2,7 +2,7 @@
 # alpha even swallowed thin bands of it. Instead of recolouring those pixels (jagged rims), swap the sky INSIDE them:
 # per pixel, f = how much old sky it carries (its blue excess relative to the old sky's at that spot; semi-transparent
 # pixels: at least 1-alpha), then C += f * (newSky - oldSky). The painting's own soft halo survives, now in the new sky's colour.
-# usage: python tools/resky-edges.py <layer.webp> <old-sky-plate> <new-sky-plate> <sky-mask.png> <band px> <out.webp>
+# usage: python tools/painting/resky-edges.py <layer.webp> <old-sky-plate> <new-sky-plate> <sky-mask.png> <band px> <out.webp>
 import sys, numpy as np
 from PIL import Image
 from scipy.ndimage import distance_transform_edt

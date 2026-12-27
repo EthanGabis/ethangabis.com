@@ -86,7 +86,7 @@ put('/api/roots?weeks=12', r12)
 const api12: string[] = JSON.parse(r12).coords
 let allWeeks: string[]
 if (FROM) {
-  // the old bake wrote roots?weeks=<all> too — find it
+  // the old bake has one roots?weeks=<all>, and it is the one with the highest number
   let N = 12
   for (let k = 13; k <= 1000; k++) if (existsSync(join(FROM, key(`/api/roots?weeks=${k}`) + '.json'))) N = k
   allWeeks = JSON.parse(await get(`/api/roots?weeks=${N}`)).coords
@@ -143,7 +143,8 @@ const emit = (rel: string, obj: unknown) => {
 }
 emit('index.json', { api: index, weekOf })
 for (const w of allWeeks) emit(`week/${w}.json`, weeks[w] ?? {})
-// NB: writes plain .json but static/shim.js fetches .json.gz (Vercel's 100 MB upload cap) — after baking run (from site/):  find public/monitor/static/pack -name '*.json' -exec gzip -9 {} +
+// static/shim.js reads the files packed, so pack them after a bake:
+//   find public/monitor/static/pack -name '*.json' -exec gzip -9 {} +
 console.log(
   `packed ${n} responses → ${files} files, ${(bytes / 1e6).toFixed(1)} MB (${(gz / 1e6).toFixed(1)} MB gzip) → ${OUT}`,
 )

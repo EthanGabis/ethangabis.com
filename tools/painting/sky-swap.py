@@ -1,5 +1,5 @@
 # Put a new sky photo into the meadow assets through mask-sky.png: the mountain/meadow/man pixels stay, only the sky changes.
-# usage: python tools/sky-swap.py <sky-photo> <mask-sky.png> <plate-in> <plate-out> [preview.jpg]
+# usage: python tools/painting/sky-swap.py <sky-photo> <mask-sky.png> <plate-in> <plate-out> [preview.jpg]
 import sys, numpy as np
 from PIL import Image, ImageFilter
 Image.MAX_IMAGE_PIXELS = None

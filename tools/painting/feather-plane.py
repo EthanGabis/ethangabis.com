@@ -1,7 +1,7 @@
 # Feather a cutout plane's silhouette so magnification doesn't show texel steps: alpha -> gaussian(alpha, sigma) and the
 # colour under every non-opaque pixel -> its nearest opaque pixel's colour (no background/black fringe under the soft edge).
 # Only the silhouette moves; the baked contact shadow (semi-transparent, dark) keeps both its alpha and its colour.
-# usage: python tools/feather-plane.py <in.webp> <sigma> <out.webp>
+# usage: python tools/painting/feather-plane.py <in.webp> <sigma> <out.webp>
 import sys, numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter, distance_transform_edt
