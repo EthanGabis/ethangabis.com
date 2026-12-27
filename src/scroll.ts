@@ -8,7 +8,10 @@ export type Level = 'meadow' | 'desert'
 
 // Every number the feel depends on, in one place.
 export const MOTION = {
-  travel: 1300,       // px of trackpad or finger travel for a full dive (p 0 → 1)
+  travel: 1300,       // px of trackpad travel for a full dive (p 0 → 1)
+  finger: 480,       // px of finger travel for the same: a thumb's reach, two thirds of a phone's height
+  flick: 0.25,       // px per ms: a finger that leaves faster than this goes on in its direction, however short its way was
+  throw: 1.8,        // progress per second, max, that a finger can give the glide
   spring: 3.8,       // 1/s — the critically damped glide onto a stop (a full dive ≈ 2 s), starting at the hand's speed
   land: [0.4, 4.5],  // in the last 40% of the way the spring grows this much stiffer: the same speed, without the long slow end
   hurry: 14,         // 1/s — the end of a glide when someone already taps on what is coming
@@ -38,6 +41,8 @@ let tw: Tween | null = null, goal: number | null = null   // what moves p when t
 let pending = 0, dir: Dir = 1, lastIn = -1e9, holding = false   // px since the last frame; a finger on the glass
 let fast = false                               // the glide is asked to hurry
 let spent = false, spentAt = 0                 // this gesture has done its step: the rest of it (a trackpad's own momentum) is ignored
+let thrown: Dir | 0 = 0                        // the finger left with a flick, this way
+let ahead = 0, catching = false                // px a finger moved before there was a scene; p is on its way to that finger
 let early = 0                                  // asked for before there was a scene to move: done as soon as there is one
 let last = performance.now()
 
@@ -47,7 +52,8 @@ const spend = () => { spent = true; spentAt = performance.now(); pending = 0 }
 const settle = () => {
   if (stops.some(s => Math.abs(s - p) < 1e-4)) return
   const a = next(p, -dir as Dir) ?? p, b = next(p, dir) ?? p
-  goal = Math.abs(p - a) / Math.abs(b - a) > MOTION.commit ? b : a
+  goal = thrown ? (thrown === dir ? b : a) : Math.abs(p - a) / Math.abs(b - a) > MOTION.commit ? b : a
+  thrown = 0
   if (REDUCED) { p = goal; goal = null; vel = 0; sink?.(p) }
 }
 
@@ -64,12 +70,13 @@ function step(now: number) {
     p = clamp(goal + (x + c * dt) * e); vel = (vel - k * c * dt) * e
     if (Math.abs(p - goal) < 8e-4 || (x > 0) !== (p > goal)) { p = goal; goal = null; vel = 0; if (mouse && now - lastIn < MOTION.notchGap) spend() }   // a wheel that still turns stops here too
   } else if (pending) {                        // the hand: one to one, up to the next stop
-    const most = MOTION.vmax * dt, d = clamp(pending / MOTION.travel, -most, most), stop = next(p, dir)
-    pending -= d * MOTION.travel; if (Math.abs(pending) < 0.01) pending = 0   // a violent flick waits its turn instead of a jump
+    // a finger holds the picture, so nothing limits it; a trackpad's violent flick waits its turn instead of a jump
+    const most = touching ? 1 : MOTION.vmax * dt, d = clamp(pending / MOTION.travel, -most, most) * (catching ? Math.min(1, 14 * dt) : 1), stop = next(p, dir)
+    pending -= d * MOTION.travel; if (catching) catching = Math.abs(pending) > 4; else if (Math.abs(pending) < 0.01) pending = 0
     if (stop == null) { pending = 0; edge?.(dir) }              // already at the end: the level around or inside this one takes over
     else {
       p = dir > 0 ? Math.min(p + d, stop) : Math.max(p + d, stop)
-      vel = clamp(vel * 0.6 + (p - was) / dt * 0.4, -MOTION.vmax, MOTION.vmax)
+      if (holding || !touching) vel = clamp(vel * 0.6 + (p - was) / dt * 0.4, -MOTION.vmax, MOTION.vmax)
       if (p === stop) { vel = 0; spend() }
     }
   } else if (!holding && now - lastIn > MOTION.quiet) settle()
@@ -85,6 +92,8 @@ export const scroll = {
   bind(l: Level, at: number, onP: (p: number) => void, onEdge: (dir: Dir) => void, at_stops = [0, 1]) {
     if (level !== l) { p = at; tw = null; goal = null; vel = 0; pending = 0 }
     level = l; stops = at_stops; sink = onP; edge = onEdge; onP(p)
+    if (holding && ahead > 0) { pending = ahead; dir = 1; catching = true; early = 0 }   // the finger is still down: the picture comes to it
+    ahead = 0
     if (early) { const to = early; early = 0; this.tween(to) }
     if (carry && performance.now() - carryAt < 300) { const d = carry; carry = 0; if (next(p, d) != null) notch(d) }
   },
@@ -106,7 +115,6 @@ export const scroll = {
 
 // the hand moved by px. While p already travels that way the hand has nothing to add; the other way, it takes over.
 function drag(px: number) {
-  if (!sink && px > 0) early = 1
   if (locked || !sink || !px) return
   const d: Dir = px > 0 ? 1 : -1, to = tw?.to ?? goal
   if (to != null) {
@@ -126,7 +134,7 @@ const unit = (e: WheelEvent) => e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? inn
 let mouse = false, dyPrev = 0, peak = 0, falls = 0, floor = 0   // floor: the smallest delta since the momentum began
 addEventListener('wheel', e => {
   if (e.ctrlKey) return
-  e.preventDefault()
+  e.preventDefault(); touching = false
   const px = e.deltaY * unit(e), dy = Math.abs(px); if (!dy) return
   const now = performance.now(), gap = now - lastIn, d: Dir = px > 0 ? 1 : -1; lastIn = now
   if (e.deltaMode !== 0 || (dy >= 40 && gap >= 40)) mouse = true
@@ -162,28 +170,40 @@ function notch(d: Dir, fresh = true) {
 // arrives as a click.
 export type Slide = { phase: 'start' | 'move' | 'end'; dx: number; v: number }
 const slide = (phase: Slide['phase'], dx: number, v = 0) => dispatchEvent(new CustomEvent<Slide>('slide', { detail: { phase, dx, v } }))
+let touching = false                           // the last hand was a finger
 let ty = 0, sx = 0, sy = 0, axis: 'h' | 'v' | null = null, trail: [number, number][] = []   // trail: the finger's last 80 ms
 addEventListener('touchstart', e => {
   if (e.touches.length > 1) return
-  const t = e.touches[0]; sx = t.clientX; sy = ty = t.clientY; axis = null; holding = true; spent = false
+  const t = e.touches[0]; sx = t.clientX; sy = ty = t.clientY; axis = null; holding = touching = true; spent = false; thrown = 0; trail = [[e.timeStamp, sy]]
 }, { passive: true })
 addEventListener('touchmove', e => {
-  const t = e.touches[0], now = performance.now()
+  const t = e.touches[0], now = e.timeStamp
   if (!axis) {
     const dx = t.clientX - sx, dy = t.clientY - sy; if (Math.hypot(dx, dy) < 8) return
-    axis = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v'; ty = t.clientY
+    // sideways means something only at the row of computers, and just before it; anywhere else a thumb's crooked start is still a dive
+    axis = (level === 'desert' ? p < 0.01 : p > 0.6) && Math.abs(dx) > Math.abs(dy) ? 'h' : 'v'; ty = sy + clamp(dy, -8, 8)
     if (axis === 'h') { sx = t.clientX; trail = [[now, sx]]; slide('start', 0) }
     else if (!locked && Math.abs((tw?.to ?? goal ?? p) - p) > MOTION.near) { tw = null; goal = null; vel = 0; pending = 0 }
   }
   if (axis === 'h') { trail = [...trail.filter(q => now - q[0] < 80), [now, t.clientX]]; return slide('move', t.clientX - sx) }
-  const d = (ty - t.clientY) * 2; ty = t.clientY; lastIn = now
-  if (!spent) drag(d)
+  trail = [...trail.filter(q => now - q[0] < 80), [now, t.clientY]]
+  const d = (ty - t.clientY) * MOTION.travel / MOTION.finger; ty = t.clientY; lastIn = performance.now()
+  if (!sink) ahead += d; else if (!spent) drag(d)
 }, { passive: true })
 const release = (e: TouchEvent) => {
   if (e.touches.length) return
   holding = false; lastIn = -1e9               // settles on the next frame
+  const now = e.timeStamp
+  if (axis === 'v') {
+    const q = trail.find(q => now - q[0] < 100), v = q && now - q[0] > 4 ? (q[1] - trail[trail.length - 1][1]) / (now - q[0]) : 0
+    if (!sink) { if (ahead > 0 || v > MOTION.flick) early = 1; ahead = 0; return }
+    if (spent || locked || goal != null || tw) return
+    if (Math.abs(v) > MOTION.flick) thrown = v > 0 ? 1 : -1
+    vel = clamp(v * 1000 / MOTION.finger, -MOTION.throw, MOTION.throw)
+    return
+  }
   if (axis !== 'h') return
-  const now = performance.now(), q = trail.find(q => now - q[0] < 100), x = trail[trail.length - 1][1]   // a finger that stopped first has no speed
+  const q = trail.find(q => now - q[0] < 100), x = trail[trail.length - 1][1]   // a finger that stopped first has no speed
   slide('end', x - sx, q && now - q[0] > 4 ? (x - q[1]) / (now - q[0]) * 1000 : 0)
   axis = null
 }
