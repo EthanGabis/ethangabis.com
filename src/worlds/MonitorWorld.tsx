@@ -7,7 +7,7 @@ export function MonitorWorld({ onFrame, early, arrived }: { onFrame: Feed; early
   const [near, setMount] = useState(false), mount = near || early
   const [live, setLive] = useState(false)
   const { ref, ok } = useIframe('/monitor/brain.html')
-  useEffect(() => { const on = () => keepRoom(ref.current?.contentWindow); addEventListener('mobilechange', on); return () => removeEventListener('mobilechange', on) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const on = () => keepRoom(ref.current?.contentWindow); addEventListener('mobilechange', on); addEventListener('resize', on); return () => { removeEventListener('mobilechange', on); removeEventListener('resize', on) } }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const seen = useRef(false), rest = useRef<ReturnType<typeof setTimeout>>(undefined)
   const pause = () => (ref.current?.contentWindow as (Window & { __pause?: (p: boolean) => void }) | null | undefined)?.__pause?.(!seen.current)
   useEffect(() => onFrame(({ p }) => {

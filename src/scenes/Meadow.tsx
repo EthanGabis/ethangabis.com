@@ -5,7 +5,8 @@ import { DiveScene } from '../dive/DiveScene'
 import { ChimneySmoke } from './ChimneySmoke'
 import { inQuad, place } from '../dive/hit'
 import type { Dive } from '../dive/useDive'
-import { MOBILE } from '../mobile'
+import { BLEED } from '../bleed'
+import { MOBILE, art } from '../mobile'
 import { scroll } from '../scroll'
 
 // Monitor glass corners as fractions of the image, clockwise from top-left (measured from layer-fg.png, outset 3 px into the bezel).
@@ -15,16 +16,16 @@ export const CORNERS: Quad = [[0.5733, 0.6160], [0.6470, 0.6230], [0.6456, 0.717
 const PAN = 0.03
 export const MEADOW: DiveConfig = {
   layers: [
-    { url: '/assets/layer-sky.webp?v=5', exponent: 0.28, kind: 'sky' },
-    { url: '/assets/layer-mtn.webp?v=11', exponent: 0.40, kind: 'mtn' },
-    { url: '/assets/layer-mid.webp?v=9', exponent: 0.55, kind: 'mid', ground: [0.55, 1, 0.70, 0.90] },
-    { url: '/assets/layer-fg.webp', exponent: 1.0, kind: 'fg' },
+    { url: art('layer-sky.webp?v=5'), exponent: 0.28, kind: 'sky', mirror: true },
+    { url: art('layer-mtn.webp?v=11'), exponent: 0.40, kind: 'mtn' },
+    { url: art('layer-mid.webp?v=9'), exponent: 0.55, kind: 'mid', ground: [0.55, 1, 0.70, 0.90] },
+    { url: art('layer-fg.webp'), exponent: 1.0, kind: 'fg' },
   ],
-  backplate: '/assets/landing-4k.webp',
+  backplate: art('landing-4k.webp'),
   lake: '/assets/mask-lake.png?v=2',
   detail: { url: '/assets/fg-detail.webp', rect: [0.5592744252873563, 0.5952969348659004, 0.6601508620689654, 0.7565485312899106], sourceScale: 4.915254237288136 },
   targets: [{ id: 'monitor', quad: CORNERS }],
-  focusTargetId: 'monitor',
+  focusTargetId: 'monitor', cover: 'all',
   // name + subtitle are one texture on the sky plane, the subtitle directly below and left-aligned to the name: one transform,
   // so they share parallax, zoom, DoF and fade, and the peak occludes the tail of "Gabis". sub.cap/sub.gap are multiples of `cap`.
   nameTexture: { text: 'Ethan Gabis', font: '800 "Heebo"', color: '#E8262F', x: 0.035, baseline: 0.205, cap: 0.155, behindLayerIndex: 1,
@@ -56,10 +57,10 @@ export function Meadow({ dive, screen, mobile }: { dive: Dive; screen: ReactNode
   // only while the meadow owns the wheel: parked at p=1 behind the desert it must ignore the pointer entirely
   useEffect(() => {
     const on = (x: number, y: number) => scroll.level === 'meadow' && !!dive.engine.current && inQuad(dive.engine.current.projectQuad('monitor'), x, y, 6)
-    const onMove = (e: PointerEvent) => { const h = !MOBILE && on(e.clientX, e.clientY); if (h !== hov.current) setHover(h) }   // no hover under a finger
+    const onMove = (e: PointerEvent) => { const h = !MOBILE && on(e.clientX, e.clientY + BLEED.top); if (h !== hov.current) setHover(h) }   // no hover under a finger
     // a click (or tap) ANYWHERE on the meadow dives in — not only the glass; the crumb/pills keep their own clicks
     const onClick = (e: MouseEvent) => { if (e.detail && scroll.level === 'meadow' && !(e.target as HTMLElement).closest?.('button, a')) enter() }
-    const onDown = (e: PointerEvent) => { if (on(e.clientX, e.clientY)) press.current = performance.now() + 60 }
+    const onDown = (e: PointerEvent) => { if (on(e.clientX, e.clientY + BLEED.top)) press.current = performance.now() + 60 }
     addEventListener('pointermove', onMove, { passive: true }); addEventListener('pointerdown', onDown, { passive: true }); addEventListener('click', onClick)
     return () => { removeEventListener('pointermove', onMove); removeEventListener('pointerdown', onDown); removeEventListener('click', onClick) }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps

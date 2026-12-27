@@ -6,6 +6,7 @@
 /* Single committed dark look: the photos are the light; the page is the dark around them. */
 :root {
   --ground: #05060c;
+  --st: env(safe-area-inset-top); --sb: env(safe-area-inset-bottom); --vis: 100dvh;   /* on an iPhone src/bleed.ts sets them: the page goes on behind the browser's bars */
   --cyan: #1efcff;
   --ink: #ffffff;
   --sans: 'Instrument Sans', 'Helvetica Neue', Arial, sans-serif;
@@ -18,6 +19,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 .root { position: fixed; inset: 0; height: 100vh; height: 100dvh; overflow: hidden;
   background: var(--ground) url('data:image/webp;base64,UklGRmABAABXRUJQVlA4IFQBAABQCACdASowABsAPrVSoEynJKMiJWzI4BaJbACdMsuzt8RyF718ACWMwQDCocpMYQ6bs97BeAi0v70c/wYv3vEFgif84GwelnZNtAAA/iLILJ/NRsTKz0ObpZuiBFbVBF4x6nM2i7glhYWoPpjcWct7/8j8Y9X1PrHP/pjfR3NePH7FK3YV3q3PIlqWVnWakyyeutaitu+6Rto3GLPqHcXnQewiJ1FCjawEuo88Uask7P8p79ZBxkN//FLyTzO9xxqMBBfnl3b9+cjuTKCJlCd7XffoRREduzBIyokVaVlkeIU8naoFiZoAfDpnuyrQwo5bacuwAdZ3/TuwnhIf578hwpl96SxQJQlj+fBzBwgM3hzhvUAxwN1KrxRgD+qywTfSWCgI/8vWoxphAyehzDuaGqE3nK++JUq69SNKsaq7xfP2ub48Ty80Ersm/XDnRcjsrsAA') center / cover; }   /* a 48 px copy of the painting shows at once, and the scene fades in over it. dvh: a phone's browser bar comes and goes */
+.bleed, .bleed body { height: auto; overflow: visible; }
+.bleed .root { position: absolute; inset: 0 0 auto; height: calc(var(--st) + var(--vis) + var(--sb)); }
 .stage { position: absolute; inset: 0; overflow: hidden; background: var(--ground); opacity: 0; transition: opacity .6s ease; touch-action: none; }
 .stage.ready { opacity: 1; }                                 /* the small copy behind it, until the painting is up */
 .stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -68,7 +71,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 
 .hint {   /* a phone and a laptop both cut the bottom of the painting: the hint brings its own ground */
-  position: absolute; left: 50%; bottom: calc(32px + env(safe-area-inset-bottom)); transform: translateX(-50%); pointer-events: none; white-space: nowrap;
+  position: absolute; left: 50%; bottom: calc(32px + var(--sb)); transform: translateX(-50%); pointer-events: none; white-space: nowrap;
   padding: 11px 18px; border-radius: 999px; background: rgba(5, 6, 12, .72); font: 500 15px/1 var(--display); color: #fff;
 }
 
@@ -169,16 +172,16 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .hit:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 
 /* ---- the site's own controls (src/Chrome.tsx) ---- */
-.links { position: absolute; z-index: 2; top: calc(30px + env(safe-area-inset-top)); right: calc(36px + env(safe-area-inset-right)); display: flex; gap: 8px; opacity: 0; transition: opacity .3s ease; }
+.links { position: absolute; z-index: 2; top: calc(30px + var(--st)); right: calc(36px + env(safe-area-inset-right)); display: flex; gap: 8px; opacity: 0; transition: opacity .3s ease; }
 .links.on { opacity: 1; }
 .links .pill { background: rgba(5, 6, 12, .6); }   /* on the bright sky: dark, like Back */
 .links .pill:hover { background: #fff; }
-.back { position: absolute; z-index: 2; left: calc(28px + env(safe-area-inset-left)); bottom: calc(28px + env(safe-area-inset-bottom)); padding: 11px 18px; border-radius: 999px; display: inline-flex; align-items: center; gap: 7px; background: rgba(5, 6, 12, .72); font: 500 15px/1 var(--display); opacity: 0; transition: opacity .3s ease, background .2s ease; }
+.back { position: absolute; z-index: 2; left: calc(28px + env(safe-area-inset-left)); bottom: calc(28px + var(--sb)); padding: 11px 18px; border-radius: 999px; display: inline-flex; align-items: center; gap: 7px; background: rgba(5, 6, 12, .72); font: 500 15px/1 var(--display); opacity: 0; transition: opacity .3s ease, background .2s ease; }
 .back svg { width: 15px; height: 15px; }
 .back.on { opacity: 1; }
 .back:hover { background: #05060c; }
 /* inside a project: Back and one link float on it. The pointer goes through the row between them */
-.bar { position: absolute; z-index: 5; inset: calc(20px + env(safe-area-inset-top)) 16px auto; display: flex; justify-content: space-between; pointer-events: none; opacity: 0; transition: opacity .3s ease; }
+.bar { position: absolute; z-index: 5; inset: calc(20px + var(--st)) 16px auto; display: flex; justify-content: space-between; pointer-events: none; opacity: 0; transition: opacity .3s ease; }
 .bar.on { opacity: 1; }
 .bar .pill { height: 40px; box-sizing: border-box; padding: 0 15px; }
 .bar.on .pill { pointer-events: auto; }
@@ -189,15 +192,15 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-
 .debug { position: fixed; left: 8px; bottom: 8px; z-index: 99; padding: 4px 8px; font: 600 12px/1.4 var(--mono); color: #0f0; background: #000; pointer-events: none; }
 
 /* ---- html.mobile: a coarse pointer in portrait (src/mobile.ts) — the desert is a carousel, one computer centred ---- */
-/* the title above the moon, the projects between the moon and the computer */
 .mobile .desert-text { left: calc(50% - 43vw); width: 86vw; font-size: 15px; }   /* about the viewport's centre: the scene may be laid out wider than the screen */
-.mobile .h-name { margin: 0; padding-top: calc(56px + env(safe-area-inset-top)); font-size: 25px; }
-.mobile .h-list { position: absolute; top: 28vh; }
-.mobile .h-list > :first-child { margin-top: 0; }
-.mobile .h-list span { display: none; }   /* the details stay for the wider screens: the sky here is short */
-.mobile .links { top: calc(14px + env(safe-area-inset-top)); right: 20px; }
-.mobile .back { left: 50%; transform: translateX(-50%); }
-.mobile .bar { inset: calc(14px + env(safe-area-inset-top)) 8px auto; }
+.mobile .h-name { position: absolute; left: 0; top: calc(var(--st) + 8px); margin: 0; font-size: 17px; font-weight: 600; line-height: 33px; letter-spacing: -.01em; }   /* one row with the GitHub pill */
+/* one project at a time, between the moon and its own name in the sky (MARKS in Desert.tsx) */
+.h-one { position: absolute; left: 0; right: 0; top: calc(var(--st) + .245 * var(--vis)); text-align: center; opacity: 0; transition: opacity .2s ease; }
+.h-one.on { opacity: 1; transition: opacity .3s ease .2s; }
+.h-one p { margin: 0; font-size: 16px; } .h-one .h-links { justify-content: center; margin-top: 8px; } .h-one:not(.on) a { pointer-events: none; }
+.mobile .links { top: calc(8px + var(--st)); right: 16px; }
+.mobile .back { left: 50%; bottom: calc(14px + var(--sb)); transform: translateX(-50%); }
+.mobile .bar { inset: calc(14px + var(--st)) 8px auto; }
 .mobile .bar .pill { width: 44px; height: 44px; padding: 0; justify-content: center; }   /* the picture alone */
 .mobile .bar .pill svg { width: 18px; height: 18px; margin: 0; }
 .mobile .bar .pill span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -210,7 +213,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-
 }
 .chev.l { left: calc(50% - 50vw + 2px + env(safe-area-inset-left)); } .chev.r { right: calc(50% - 50vw + 2px + env(safe-area-inset-right)); }
 .chev.off { color: rgba(255,255,255,.16); pointer-events: none; }
-.dots { position: absolute; left: 50%; bottom: calc(74px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 8px; }
+.dots { position: absolute; left: 50%; bottom: calc(62px + var(--sb)); transform: translateX(-50%); display: flex; gap: 8px; }
 .dots span { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.28); transition: background .3s ease; }
 .dots span.on { background: #fff; }
 /* a glass at rest is ~150 px wide on a phone: the paragraph and hint wait for the dive to enlarge it (.narrow, Desert.tsx) */

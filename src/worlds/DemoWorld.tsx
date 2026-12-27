@@ -9,7 +9,7 @@ type DemoHooks = { reveal(): void; unreveal(): void; pause(on: boolean): void }
 // the way back. It mounts early and stays. `awake`: the desert is open, so the fluid shows on the small screen; `on`: this is the dive's target.
 export function DemoWorld({ onFrame, mount, awake, on }: { onFrame: Feed; mount: boolean; awake: boolean; on: boolean }) {
   const { ref, ok } = useIframe('/demo/index.html')
-  useEffect(() => { const on = () => keepRoom(ref.current?.contentWindow); addEventListener('mobilechange', on); return () => removeEventListener('mobilechange', on) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const on = () => keepRoom(ref.current?.contentWindow); addEventListener('mobilechange', on); addEventListener('resize', on); return () => { removeEventListener('mobilechange', on); removeEventListener('resize', on) } }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const shown = useRef(false)
   const hooks = () => (ref.current?.contentWindow as (Window & { __demo?: DemoHooks }) | null | undefined)?.__demo
   const [loaded, setLoaded] = useState(false), spilled = useRef(false)

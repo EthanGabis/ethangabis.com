@@ -2,6 +2,8 @@
 // each with its own zoom exponent and cursor parallax. Pass 1 composites them into a texture; pass 2 straightens the camera
 // (a homography over p straighten.start..end), defocuses by magnification, and adds vignette and grain. A target sits on one
 // plane, and its zoom, straightening and cover all use that plane's exponent.
+import { BLEED } from '../bleed'
+import { MOBILE } from '../mobile'
 import type { DiveConfig, DiveLayer, FrameInfo, LayerKind, Quad } from './config'
 import { configUrls, feather, load } from './images'
 import { adj, area, basisToPoints, clipRect, easeIn, I3, inOutCubic, lerpTable, mul, norm, roundQuad, smooth, warp, type M3 } from './math'
@@ -29,7 +31,7 @@ export class DiveEngine {
   private L: DiveLayer[]; private exp: number[]; private amp: number[]; private pk: number[]; private plateAt: number
   private zArr: Float32Array; private panArr: Float32Array
   private pan = 0; private panTw: { from: number; to: number; t0: number; ms: number } | null = null
-  private nameAt = -1; private nameBand = 1; private band0 = 1; private nameCrop = -1; private nameT = 0
+  private nameAt = -1; private nameBand = 1; private band0 = 1; private nameCrop = -1; private marked = false; private nameT = 0
   private focus: Target; private targets: Target[]
   private imgAspect = 16 / 9; private plateW = 3840; private texReady = false; private det = false
   private vw = 1; private vh = 1; private dpr = 1; private scale = 1; private lnZmax = 1; private srcRect: M3 = I3; private over: number; private parallax: number
@@ -58,12 +60,12 @@ export class DiveEngine {
     this.pk = L.map(l => l.pan ?? 1)
     const mid = L.findIndex(l => l.kind === 'mid'); this.plateAt = cfg.plateLayer ?? (mid >= 0 ? mid : N - 1)
     this.zArr = new Float32Array(N); this.panArr = new Float32Array(N)
-    const nt = cfg.nameTexture
+    const nt = cfg.nameTexture; if (cfg.marks) { this.nameAt = 1; this.nameBand = Math.max(...cfg.marks.words.map(w => w.baseline + w.cap * 0.35)) }
     if (nt) { this.nameAt = Math.min(nt.behindLayerIndex, N); this.nameBand = this.band0 = nt.baseline + nt.cap * (0.3 + (nt.sub ? nt.sub.gap + nt.sub.cap * 1.5 : 0)) }   // baseline + descender + the subtitle block
     this.targets = cfg.targets.map(t => { const [w, h] = t.coverSize ?? [1, 1], layer = t.layer ?? N - 1; return { ...t, layer, amp: this.amp[layer], pk: this.pk[layer], matrix: '', clip: 'none', coverMatrix: '', paneMatrix: '', coverSrc: basisToPoints([[0, 0], [w, 0], [w, h], [0, h]]), coverRect: [], R: [], Rsrc: I3, slot: [1, 1] } })
     this.focus = this.targets.find(t => t.id === cfg.focusTargetId) ?? this.targets[0]
 
-    this.S = this.program(sceneFrag(L, !!cfg.lake, !!cfg.detail), ['uPlate', 'uLake', 'uName', 'uDet', ...L.map((_, i) => `uL${i}`), ...L.flatMap((l, i) => l.ground ? [`uG${i}`] : []), 'uNameA', 'uNameBand', 'uNameAt', 'uRes', 'uDpr', 'uImgAspect', 'uOver', 'uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP', 'uZoom', 'uMag', 'uFocusE', 'uPlateE', 'uFocus', 'uPar', 'uTime', 'uDetRect', 'uDetW', 'uDetScale', 'uBezel', 'uDof', 'uMoon', 'uHorizon'])
+    this.S = this.program(sceneFrag(L, !!cfg.lake, !!cfg.detail), ['uPlate', 'uLake', 'uName', 'uDet', ...L.map((_, i) => `uL${i}`), ...L.flatMap((l, i) => l.ground ? [`uG${i}`] : []), 'uNameA', 'uNameBand', 'uNameAt', 'uRes', 'uCov', 'uDpr', 'uImgAspect', 'uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP', 'uZoom', 'uMag', 'uFocusE', 'uPlateE', 'uFocus', 'uPar', 'uTime', 'uDetRect', 'uDetW', 'uDetScale', 'uBezel', 'uDof', 'uMoon', 'uHorizon'])
     this.P = this.program(postFrag(cfg.lite ? 8 : 16), ['uScene', 'uRes', 'uDpr', 'uFpx', 'uDof', 'uTime', 'uFade', 'uHinv'])
     const vbo = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
@@ -75,13 +77,15 @@ export class DiveEngine {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.sceneTex, 0)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-    for (let u = 1; u < UNIT.layer0 + N; u++) this.texture(u, true)
+    for (let u = 1; u < UNIT.layer0 + N; u++) {
+      this.texture(u, true)
+      if (u === UNIT.plate || L[u - UNIT.layer0]?.mirror) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT)
+    }
     gl.useProgram(this.S.prog!)
     gl.uniform1i(this.S.uLake, UNIT.lake); gl.uniform1i(this.S.uPlate, UNIT.plate); gl.uniform1i(this.S.uDet, UNIT.det); gl.uniform1i(this.S.uName, UNIT.name)
     L.forEach((l, i) => { gl.uniform1i(this.S[`uL${i}`], UNIT.layer0 + i); if (l.ground) gl.uniform4f(this.S[`uG${i}`], ...l.ground) })
     gl.uniform4f(this.S.uDetRect, 0, 0, 1, 1); gl.uniform1f(this.S.uDetScale, 1); gl.uniform1f(this.S.uDetW, 0)
     gl.uniform1i(this.S.uNameAt, this.nameAt); gl.uniform1f(this.S.uNameBand, this.nameBand)
-    gl.uniform1f(this.S.uOver, this.over)
     { const bx = this.focus.quad.map(c => c[0]), by = this.focus.quad.map(c => c[1])   // bezel ≈ glass + ~40 px sides/top, ~65 px chin
       gl.uniform4f(this.S.uBezel, Math.min(...bx) - 0.010, Math.min(...by) - 0.012, Math.max(...bx) + 0.010, Math.max(...by) + 0.030) }
     gl.uniform1fv(this.S.uPre, L.map(l => l.preScale ?? 1)); gl.uniform1fv(this.S.uAmp, this.amp)
@@ -170,8 +174,21 @@ export class DiveEngine {
   // only enough to keep NAME_KEEP of the name left of the peak — clearing the peak entirely is never the goal.
   // Portrait (nameTexture.portrait): one word per line at x of the visible width, shrunk so the last line's tail ends inside
   // the peak's measured silhouette at its own baseline; the subtitle wraps to the sky wedge left of the peak.
-  private nameCropNow() { return Math.max(0, (1 - this.vw / (this.vh * this.imgAspect)) / 2) + (this.panTw?.to ?? this.pan) }   // the visible left edge, image x
-  private relayoutName() { const n = this.cfg.nameTexture; if (n && this.nameCropNow() !== this.nameCrop) { clearTimeout(this.nameT); this.nameT = setTimeout(() => this.renderName(n), this.nameCrop < 0 ? 0 : 150) } } // first render now, re-layouts debounced
+  private nameCropNow() { return Math.max(0, (1 - this.vw * this.over / this.cov.dw) / 2) + (this.panTw?.to ?? this.pan) }   // the visible left edge, image x
+  private relayoutName() { if (this.cfg.marks) { if (this.marked !== MOBILE) { this.marked = MOBILE; this.renderMarks(this.cfg.marks) } return } const n = this.cfg.nameTexture; if (n && this.nameCropNow() !== this.nameCrop) { clearTimeout(this.nameT); this.nameT = setTimeout(() => this.renderName(n), this.nameCrop < 0 ? 0 : 150) } } // first render now, re-layouts debounced
+  private async renderMarks(m: NonNullable<DiveConfig['marks']>) {
+    const [weight, ...fam] = m.font.split(' '), family = fam.join(' ')
+    await document.fonts.load(`${weight} 200px ${family}`)
+    if (this.disposed) return
+    const c = document.createElement('canvas'); c.width = 2560; const H = c.width / this.imgAspect; c.height = Math.round(H * this.nameBand)
+    const x = c.getContext('2d')!
+    if (MOBILE) for (const w of m.words) {
+      x.font = `${weight} 100px ${family}`; const em = 100 * w.cap * H / x.measureText('H').actualBoundingBoxAscent
+      x.font = `${weight} ${em}px ${family}`; x.letterSpacing = `${-0.03 * em}px`; x.textAlign = 'center'; x.fillStyle = m.color
+      x.fillText(w.text, w.x * c.width, w.baseline * H)
+    }
+    this.upload(UNIT.name, c, this.gl.RGBA); this.wake()
+  }
   private async renderName(n: NonNullable<DiveConfig['nameTexture']>) {
     const crop = this.nameCrop = this.nameCropNow()
     const [weight, ...fam] = n.font.split(' '); const family = fam.join(' ')
@@ -186,7 +203,7 @@ export class DiveEngine {
     const em = 100 * capPx / x.measureText('H').actualBoundingBoxAscent   // the font size whose cap height is the cap of the frame
     font(em)
     const lines = P ? n.text.split(' ') : [n.text], last = lines[lines.length - 1]
-    const x0 = (P ? crop + P.x * this.vw / (this.vh * this.imgAspect) : n.x + crop) * c.width
+    const x0 = (P ? crop + P.x * this.vw * this.over / this.cov.dw : n.x + crop) * c.width
     const wedge = (row: number) => (P ? lerpTable(P.peak, row / 2160) : NAME_END) * c.width - x0   // px from x0 to the peak at this row
     // shrink only, so the tail ends inside the peak: NAME_END hides ~40% of the final letter at the desktop baseline; the
     // portrait slope is steeper (the letter's top clears it), so 60% there
@@ -230,9 +247,11 @@ export class DiveEngine {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, canvas.width, canvas.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); this.mipOn = false   // a fresh buffer has no mips yet
     const cov = this.cov
-    cov.dh = Math.max(this.vw / this.imgAspect, this.vh) * this.over
+    // the composition belongs to the part between a phone browser's bars; the painting also goes on behind them
+    const { top, bottom } = BLEED, vis = this.vh - top - bottom, box = vis + (this.cfg.cover === 'all' ? bottom : 0)
+    cov.dh = Math.max(this.vw / this.imgAspect, box) * this.over
     cov.dw = cov.dh * this.imgAspect
-    cov.ox = (this.vw - cov.dw) / 2; cov.oy = (this.vh - cov.dh) / 2
+    cov.ox = (this.vw - cov.dw) / 2; cov.oy = top + (box - cov.dh) / 2 - (this.cfg.lift ?? 0) * cov.dh
     const Q = this.focus.quad
     const qw = (Q[1][0] - Q[0][0] + Q[2][0] - Q[3][0]) / 2 * cov.dw
     const qh = (Q[3][1] - Q[0][1] + Q[2][1] - Q[1][1]) / 2 * cov.dh
@@ -247,7 +266,7 @@ export class DiveEngine {
       const w = portrait ? Math.max(this.vw, this.vh * gw / gh) : this.vw, h = portrait ? w * gh / gw : this.vh, x0 = (this.vw - w) / 2, y0 = (this.vh - h) / 2
       t.R = [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]]; t.Rsrc = basisToPoints([[0, 0], [w, 0], [w, h], [0, h]])
       if (t.coverSize) {   // where the cover's type box straightens to: the largest centered rect of its own aspect INSIDE the viewport (readable)
-        const [cw, ch] = t.coverSize, k = Math.min(this.vw / cw, this.vh / ch), cx0 = (this.vw - cw * k) / 2, cy0 = (this.vh - ch * k) / 2
+        const [cw, ch] = t.coverSize, k = Math.min(this.vw / cw, vis / ch), cx0 = (this.vw - cw * k) / 2, cy0 = top + (vis - ch * k) / 2
         t.coverRect = [[cx0, cy0], [cx0 + cw * k, cy0], [cx0 + cw * k, cy0 + ch * k], [cx0, cy0 + ch * k]]
       }
     }
@@ -381,7 +400,7 @@ export class DiveEngine {
       gl.useProgram(S.prog!)
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo)
       gl.viewport(0, 0, canvas.width, canvas.height)
-      gl.uniform2f(S.uRes, vw, vh); gl.uniform1f(S.uDpr, this.dpr); gl.uniform1f(S.uImgAspect, this.imgAspect)
+      gl.uniform2f(S.uRes, vw, vh); gl.uniform4f(S.uCov, cov.ox, cov.oy, cov.dw, cov.dh); gl.uniform1f(S.uDpr, this.dpr); gl.uniform1f(S.uImgAspect, this.imgAspect)
       const mag = cfg.dofMagnification * cov.dw / this.plateW * smooth(0.15, 0.3, p)
       for (let i = 0; i < this.zArr.length; i++) { this.zArr[i] = z(i); this.panArr[i] = this.pan * (this.pk[i] ?? 1) }
       gl.uniform1fv(S.uZ, this.zArr); gl.uniform1fv(S.uPanL, this.panArr); gl.uniform1f(S.uZoom, zoom); gl.uniform1f(S.uMag, mag)

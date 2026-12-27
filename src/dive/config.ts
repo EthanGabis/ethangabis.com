@@ -9,6 +9,7 @@ export interface DiveLayer {
   stars?: boolean    // the plane's bright specks twinkle + a sparse procedural star field over its dark sky (above `horizon`)
   moon?: { cx: number; cy: number; r: number } // no stars in front of it (image fractions; r of the width)
   ground?: [number, number, number, number] // a floor: the exponent runs from `far` at row y0 to `near` at row y1 [far, near, y0, y1], so the floor under an object moves with it; `exponent` then only seeds the solver
+  mirror?: boolean   // past the painting's edge the plane goes on as its own reflection (a sky, a floor)
   pan?: number       // how much of setPan() this plane slides (default 1; less on far planes, so a pan reads as depth)
 }
 export interface DiveConfig {
@@ -28,6 +29,10 @@ export interface DiveConfig {
   nameTexture?: { text: string; font: string; color: string; x: number; baseline: number; cap: number; behindLayerIndex: number
     sub?: { text: string; font: string; color: string; cap: number; gap: number }
     portrait?: { x: number; baseline: number; cap: number; lineGap: number; peak: [number, number][] } }
+  // a phone's titles: each centred at x of the back plane, in one texture, under layer 1
+  marks?: { font: string; color: string; words: { text: string; x: number; baseline: number; cap: number }[] }
+  cover?: 'all'   // behind a phone browser's bottom bar (src/bleed.ts): the painting reaches the end of the page; default: it ends at the bar and its `mirror` planes go on
+  lift?: number   // the painting sits this much higher, fraction of its height
   straighten: { start: number; end: number }
   horizon?: number // row of the ridge: stars stop above it
   dofMagnification: number

@@ -8,3 +8,7 @@ addEventListener('resize', () => {
   const m = detect(); if (m === MOBILE) return
   MOBILE = m; document.documentElement.classList.toggle('mobile', m); dispatchEvent(new Event('mobilechange'))
 })
+// a phone gets every painting at 2560 px (public/assets/m): the 4K set is 350 MB of textures, and a phone that runs out of
+// memory leaves planes empty without an error
+const PHONE = MOBILE
+export const art = (path: string) => `/assets/${PHONE ? 'm/' : ''}${path}`

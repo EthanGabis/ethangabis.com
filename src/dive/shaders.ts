@@ -35,7 +35,7 @@ export function sceneFrag(L: DiveLayer[], lake: boolean, det: boolean) {
 precision highp float;
 uniform sampler2D uPlate, uLake, uName, uDet${L.map((_, i) => `, uL${i}`).join('')};
 uniform float uNameA, uNameBand; uniform int uNameAt;
-uniform vec2  uRes; uniform float uDpr, uImgAspect, uOver;
+uniform vec2  uRes; uniform vec4 uCov; uniform float uDpr, uImgAspect;   // uCov: the painting's box, px (x, y, w, h)
 uniform float uZ[${M}], uPre[${M}], uAmp[${M}], uPanL[${M}], uZp, uAmpP, uPanP, uMagP, uZoom, uMag, uFocusE, uPlateE;${L.map((l, i) => l.ground ? ` uniform vec4 uG${i};` : '').join('')}
 uniform vec2  uFocus, uPar; uniform float uTime;
 uniform vec4  uDetRect; uniform float uDetW, uDetScale; uniform vec4 uBezel; uniform float uDof;
@@ -103,9 +103,8 @@ vec3 stars(sampler2D tex, vec2 tuv, vec3 col, vec2 uv, float planePx) {
 
 void main() {
   vec2 px = vec2(gl_FragCoord.x, uRes.y * uDpr - gl_FragCoord.y) / uDpr;
-  float dh = max(uRes.x / uImgAspect, uRes.y) * uOver;
-  vec2 size = vec2(dh * uImgAspect, dh);
-  vec2 rel = (px - (uRes - size) * 0.5) / size - uFocus;
+  vec2 size = uCov.zw;
+  vec2 rel = (px - uCov.xy) / size - uFocus;
 
   float rN = defocus(${flt(L[0].exponent)});   // the name rides the back plane
   vec2 uvP = lay(rel, uZp, uAmpP, uPanP);

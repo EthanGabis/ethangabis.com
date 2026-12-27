@@ -1,3 +1,4 @@
+import { BLEED } from '../bleed'
 import { MOBILE } from '../mobile'
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
 
@@ -36,5 +37,8 @@ export const relayEsc = ({ currentTarget }: SyntheticEvent<HTMLIFrameElement>) =
 // The room a project keeps in its top row for the site's two buttons (.bar in index.css); both projects read these.
 const INSETS = { wide: { left: 98, right: 112, top: 68 }, narrow: { left: 50, right: 50, top: 64 } }
 export function keepRoom(w: Window | null | undefined) {
-  try { for (const [side, px] of Object.entries(INSETS[MOBILE ? 'narrow' : 'wide'])) w?.document.documentElement.style.setProperty(`--embed-${side}`, `${px}px`) } catch { /* cross-origin frame */ }
+  try {
+    for (const [side, px] of Object.entries({ ...INSETS[MOBILE ? 'narrow' : 'wide'], 'safe-top': BLEED.top, 'safe-bottom': BLEED.bottom })) w?.document.documentElement.style.setProperty(`--embed-${side}`, `${px}px`)
+    w?.dispatchEvent(new Event('resize'))   // the demo sizes its glass from these
+  } catch { /* cross-origin frame */ }
 }

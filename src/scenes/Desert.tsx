@@ -5,7 +5,8 @@ import { smooth } from '../dive/math'
 import { DiveScene } from '../dive/DiveScene'
 import { centroid, inBox, inQuad, place } from '../dive/hit'
 import type { Dive } from '../dive/useDive'
-import { MOBILE } from '../mobile'
+import { BLEED } from '../bleed'
+import { MOBILE, art } from '../mobile'
 import { REDUCED } from '../reduced'
 import { scroll } from '../scroll'
 import { MonitorWorld } from '../worlds/MonitorWorld'
@@ -21,7 +22,7 @@ import '../mic/mic-background.css' // the MIC pill
 // The desert: three vintage computers on the dunes at night, each screen a project. The mechanic is the meadow's dive, three
 // times, with the house's covers on glass: a frosted pane mapped onto each screen, the site full-size behind it, translated
 // with the glass (never scaled), the pane blurring away as you pass through.
-const DIR = '/assets/desert', W = 3840, H = 2160
+const W = 3840, H = 2160
 export type ScreenId = 'S1' | 'S2' | 'S3'
 const IDS: ScreenId[] = ['S1', 'S2', 'S3']
 export const WORLD_NAME: Record<ScreenId, Project> = { S1: 'monitor', S2: 'demo', S3: 'mic' }
@@ -59,20 +60,25 @@ const panTo = (id: ScreenId) => centroid(GLASS[id])[0] - 0.5
 const SKY_PRE = 1.06, SKY_EXP = 0.22
 const DUNES: R4 = [0.45, 1, 0.53, 0.70]   // from the ridge to the back computers' feet
 const SIZE: Record<ScreenId, [number, number]> = { S1: coverSize(GLASS.S1), S2: coverSize(GLASS.S2), S3: coverSize(GLASS.S3) }
+// a phone: the project's name stands in the sky behind the dunes and its computer, as the name does behind the mountain
+const LIFT = 0.034
+const mark = (id: ScreenId, text: string, baseline: number, cap: number) => ({ text, x: 0.5 + 0.85 * panTo(id), baseline, cap })
+const MARKS = { font: '800 "Heebo"', color: '#fbf3cd', words: [mark('S1', 'Engram', 0.523, 0.074), mark('S2', 'Engram', 0.474, 0.068), mark('S3', 'Mic', 0.523, 0.118)] }
 export const DESERT: DiveConfig = {
   layers: [
     // the sky is the plate 1:1, so under the pre-scale its texel c shows at 0.5 + (c − 0.5)·k: the moon's glow follows
-    { url: `${DIR}/desert-plane-sky.webp`, exponent: SKY_EXP, preScale: SKY_PRE, amp: 0.10, stars: true, pan: 0.85,
+    { url: art('desert/desert-plane-sky.webp'), mirror: true, exponent: SKY_EXP, preScale: SKY_PRE, amp: 0.10, stars: true, pan: 0.85,
       moon: { cx: 0.5 + (MOON.cx - 0.5) * SKY_PRE, cy: 0.5 + (MOON.cy - 0.5) * SKY_PRE, r: MOON.r * SKY_PRE } },
-    { url: `${DIR}/desert-plane-dunes.webp`, exponent: 0.60, amp: 0.5, pan: 0.92, ground: DUNES },
-    { url: `${DIR}/desert-plane-computers.webp`, exponent: 1, amp: 1 },
+    { url: art('desert/desert-plane-dunes.webp'), mirror: true, exponent: 0.60, amp: 0.5, pan: 0.92, ground: DUNES },
+    { url: art('desert/desert-plane-computers.webp'), exponent: 1, amp: 1 },
   ],
-  backplate: `${DIR}/desert-4k.webp`, plateLayer: 1,
+  backplate: art('desert/desert-4k.webp'), plateLayer: 2,   // the flat painting moves with the computers: its own can never show beside them
   // every glass is square-on and fills the frame when the dive reaches its cover, so the cover reads as a page, not as a photo of one
   targets: IDS.map(id => ({ id, quad: outset(GLASS[id]), radius: RADIUS[id].map(r => r / W) as R4, coverSize: SIZE[id], layer: 2,
     straighten: { start: 0.4, end: PASS[0] - 0.02 } })),
   focusTargetId: 'S2', straighten: { start: 0.4, end: PASS[0] - 0.02 }, horizon: HORIZON, overscan: 1.08, dofMagnification: 1.0, parallax: 0.010,
   pan: MOBILE ? panTo('S2') : 0,
+  ...(MOBILE ? { lift: LIFT, marks: MARKS } : {}),
 }
 
 // The covers: wordmark row, tagline (≤ 2 lines), paragraph (≤ 3 lines at 34ch), hint — one left-aligned grid (index.css .cover).
@@ -80,6 +86,7 @@ export const DESERT: DiveConfig = {
 // `backwards`/`forwards` fills hold each screen in its previous state until its turn.
 const CRT_ON: Record<ScreenId, string> = { S1: '0ms', S2: '60ms', S3: '120ms' }   // far shorter than the opening itself (340 ms): one event with a ripple, not three
 const CRT_OFF: Record<ScreenId, string> = { S1: '120ms', S2: '60ms', S3: '0ms' }
+const PHONE_LINE: Record<ScreenId, string> = { S1: 'A year of AI memory, as a galaxy.', S2: 'Long-term memory for AI agents.', S3: 'A Hebrew text-to-speech platform.' }
 type Cover = { logo: ReactNode; tag: string; text: string; hint: string; tap: string }
 const engram = (part: string) => <><div className="cv-mark">Engram</div><div className="cv-sub">{part}</div></>
 const COVERS: Record<ScreenId, Cover> = {
@@ -200,7 +207,7 @@ export function Desert({ dive, active, mobile, onState }: { dive: Dive; active: 
     if (!active) return
     const hit = (x: number, y: number) => {
       const e = dive.engine.current!
-      x += (e.size[0] - innerWidth) / 2; y += (e.size[1] - innerHeight) / 2   // viewport -> scene px: the scene is centred, and can be laid out wider than the screen
+      x += (e.size[0] - innerWidth) / 2; y += BLEED.top + (e.size[1] - innerHeight - BLEED.top - BLEED.bottom) / 2   // viewport -> scene px: the scene is centred, and can be laid out wider than the screen
       let best: ScreenId = 'S2', bestD = Infinity
       for (const id of IDS) {
         const q = e.projectQuad(id)
@@ -222,10 +229,11 @@ export function Desert({ dive, active, mobile, onState }: { dive: Dive; active: 
     }
     // at rest: the screen under the pointer, down to its cover. At the cover: on it -> through the pane, off it -> back out.
     // Anywhere else (mid-dive, inside a site) a click is not a navigation. e.detail 0 = a keyboard-activated button: `go` has it.
+    // A phone's cover fills the screen, and has a Back button: every tap goes in.
     // A phone at rest: the centred glass dives; another's glass or the side zones turn the carousel instead.
     const onClick = (ev: MouseEvent) => {
       const e = dive.engine.current; if (!e || !ev.detail || (ev.target as HTMLElement).closest?.('button, a')) return
-      if (e.progress >= SELECT_BELOW) return go(null, inBox(coverOf(st.current.target), ev.clientX, ev.clientY))
+      if (e.progress >= SELECT_BELOW) return go(null, MOBILE || inBox(coverOf(st.current.target), ev.clientX, ev.clientY))
       const h = hit(ev.clientX, ev.clientY)
       if (!MOBILE) { if (h.inside) go(h.id, false) }
       else if (h.inside) { if (h.id === st.current.target) go(h.id, false); else select(h.id) }
@@ -242,7 +250,7 @@ export function Desert({ dive, active, mobile, onState }: { dive: Dive; active: 
     if (targetId !== st.current.target) setTargetState(targetId as ScreenId) // engine.setTarget from outside (window.__site) stays in sync
     const e = dive.engine.current!, n = dive.project(TEXT_AT[0], TEXT_AT[1], SKY_EXP)
     // clamps keep it on-screen — x below 16:9, y above it (a wide window's cover crop drops the sky point past the top edge); a phone's layout is in index.css
-    if (!MOBILE) text.current!.style.transform = `translate3d(${Math.max(n[0], 40)}px, ${Math.max(n[1], 36)}px, 0)`
+    text.current!.style.transform = MOBILE ? '' : `translate3d(${Math.max(n[0], 40)}px, ${Math.max(n[1], 36)}px, 0)`
     text.current!.style.opacity = String(1 - smooth(0, 0.12, p))
     text.current!.style.visibility = p > 0.12 ? 'hidden' : ''
     if (car.current) car.current.style.opacity = String(1 - smooth(0, 0.12, p))
@@ -277,7 +285,7 @@ export function Desert({ dive, active, mobile, onState }: { dive: Dive; active: 
     S3: <MicWorld onFrame={feeds.S3} arrived={arrived && target === 'S3'} />,
   }
   return (
-    <DiveScene dive={dive} className="desert" inert={!active} style={{ pointerEvents: active ? 'auto' : 'none', cursor: hover || park ? 'pointer' : 'default' }}
+    <DiveScene dive={dive} className="desert" inert={!active} style={{ pointerEvents: active ? 'auto' : 'none', cursor: mobile || hover || park ? 'pointer' : 'default' }}
       before={IDS.map(id => <div key={id} className={`glow ${id.toLowerCase()}`} ref={el => { glows.current[id] = el }}><div className="glow-in" /></div>)}
       overlays={IDS.map(id => ({ id, mode: 'reveal' as const, node: <Screen id={id} dive={dive} onFrame={feeds[id]} size={SIZE[id]} arrived={arrived && target === id} mobile={mobile} powered={active} covered={target !== id && dive.p > 0.6}>{worlds[id]}</Screen> }))}>
       {IDS.map(id => <button key={id} ref={el => { boxes.current[id] = el }} className="hit" tabIndex={active ? 0 : -1} onClick={() => go(id, id === st.current.target)} aria-label={`Enter ${WORLD_NAME[id]}`} />)}
@@ -286,7 +294,13 @@ export function Desert({ dive, active, mobile, onState }: { dive: Dive; active: 
         <button className={`chev r ${target === 'S3' ? 'off' : ''}`} onClick={() => step(1)} aria-label="next computer">&rsaquo;</button>
         <div className="dots">{IDS.map(id => <span key={id} className={id === target ? 'on' : ''} />)}</div>
       </div>}
-      <div className="desert-text" ref={text}>
+      {mobile ? <div className="desert-text" ref={text}>
+        <h1 className="h-name">Two things I built this year</h1>
+        {IDS.map(id => <div key={id} className={`h-one ${id === target ? 'on' : ''}`} inert={id !== target}>
+          <p>{PHONE_LINE[id]}</p>
+          <p className="h-links">{id === 'S3' ? <Out href={MIC_URL} icon="out">hebrew-tts.com</Out> : <><Out href={REPO_URL} icon="github">Code</Out><Out href={PAPER_URL} icon="page">Paper</Out></>}</p>
+        </div>)}
+      </div> : <div className="desert-text" ref={text}>
         <h1 className="h-name">Two things I built this year</h1>
         <div className="h-list">
         <h2 className="h-project">Engram</h2>
@@ -296,7 +310,7 @@ export function Desert({ dive, active, mobile, onState }: { dive: Dive; active: 
         <p>A Hebrew text-to-speech platform<span> that chains four AI models for natural speech</span>.</p>
         <p className="h-links"><Out href={MIC_URL} icon="out">hebrew-tts.com</Out></p>
         </div>
-      </div>
+      </div>}
     </DiveScene>
   )
 }
