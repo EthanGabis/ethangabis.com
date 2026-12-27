@@ -12,6 +12,9 @@ export interface DiveLayer {
   mirror?: boolean   // past the painting's edge the plane goes on as its own reflection (a sky, a floor)
   pan?: number       // how much of setPan() this plane slides (default 1; less on far planes, so a pan reads as depth)
 }
+// a name in the sky: its middle, baseline and capital height as fractions of the painting, and how it is painted (px)
+export type Mark = { x: number; baseline: number; cap: number; paint: (x: CanvasRenderingContext2D, cap: number, cx: number, y: number) => void }
+
 export interface DiveConfig {
   layers: DiveLayer[]
   backplate?: string
@@ -30,7 +33,7 @@ export interface DiveConfig {
     sub?: { text: string; font: string; color: string; cap: number; gap: number }
     portrait?: { x: number; baseline: number; cap: number; lineGap: number; peak: [number, number][] } }
   // a phone's titles: each centred at x of the back plane, in one texture, under layer 1
-  marks?: { font: string; color: string; words: { text: string; x: number; baseline: number; cap: number }[] }
+  marks?: { fonts: string[]; words: Mark[] }
   cover?: 'all'   // behind a phone browser's bottom bar (src/bleed.ts): the painting reaches the end of the page; default: it ends at the bar and its `mirror` planes go on
   lift?: number   // the painting sits this much higher, fraction of its height
   straighten: { start: number; end: number }

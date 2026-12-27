@@ -1,6 +1,6 @@
 import { Out } from '../Chrome'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import type { DiveConfig, FrameInfo, Quad } from '../dive/config'
+import type { DiveConfig, FrameInfo, Mark, Quad } from '../dive/config'
 import { smooth, warp } from '../dive/math'
 import { DiveScene } from '../dive/DiveScene'
 import { centroid, inBox, inQuad, place } from '../dive/hit'
@@ -15,6 +15,7 @@ import { MicWorld } from '../worlds/MicWorld'
 import { AsciiField } from '../worlds/AsciiField'
 import { ARRIVE, PASS, type Feed, type WorldFrame } from '../worlds/shared'
 import type { Project } from '../Chrome'
+import { demo, mic, monitor } from './marks'
 import { MicLogo } from '../mic/MicLogo'
 import { MIC_URL, PAPER_URL, REPO_URL } from '../links'
 import '../mic/mic-background.css' // the MIC pill
@@ -62,8 +63,8 @@ const DUNES: R4 = [0.45, 1, 0.53, 0.70]   // from the ridge to the back computer
 const SIZE: Record<ScreenId, [number, number]> = { S1: coverSize(GLASS.S1), S2: coverSize(GLASS.S2), S3: coverSize(GLASS.S3) }
 // a phone: the project's name stands in the sky behind the dunes and its computer, as the name does behind the mountain
 const LIFT = 0.054
-const mark = (id: ScreenId, text: string, baseline: number, cap: number) => ({ text, x: 0.5 + 0.85 * panTo(id), baseline, cap })
-const MARKS = { font: '800 "Heebo"', color: '#fbf3cd', words: [mark('S1', 'Engram', 0.506, 0.072), mark('S2', 'Engram', 0.468, 0.075), mark('S3', 'Mic', 0.515, 0.13)] }
+const mark = (id: ScreenId, paint: Mark['paint'], baseline: number, cap: number): Mark => ({ x: 0.5 + 0.85 * panTo(id), baseline, cap, paint })
+const MARKS = { fonts: ['700 40px "Instrument Sans"', '600 40px "JetBrains Mono"'], words: [mark('S1', monitor, 0.503, 0.067), mark('S2', demo, 0.466, 0.069), mark('S3', mic, 0.51, 0.12)] }
 export const DESERT: DiveConfig = {
   layers: [
     // the sky is the plate 1:1, so under the pre-scale its texel c shows at 0.5 + (c − 0.5)·k: the moon's glow follows
@@ -86,7 +87,7 @@ export const DESERT: DiveConfig = {
 // `backwards`/`forwards` fills hold each screen in its previous state until its turn.
 const CRT_ON: Record<ScreenId, string> = { S1: '0ms', S2: '60ms', S3: '120ms' }   // far shorter than the opening itself (340 ms): one event with a ripple, not three
 const CRT_OFF: Record<ScreenId, string> = { S1: '120ms', S2: '60ms', S3: '0ms' }
-const PHONE_LINE: Record<ScreenId, string> = { S1: 'A year of AI memory, as a galaxy.', S2: 'Long-term memory for AI agents.', S3: 'A Hebrew text-to-speech platform.' }
+const PHONE_LINE: Record<ScreenId, string> = { S1: 'A look inside the memory.', S2: 'Long-term memory for AI agents.', S3: 'A Hebrew text-to-speech platform.' }
 type Cover = { logo: ReactNode; tag: string; text: string; hint: string; tap: string }
 const engram = (part: string) => <><div className="cv-mark">Engram</div><div className="cv-sub">{part}</div></>
 const COVERS: Record<ScreenId, Cover> = {
@@ -105,7 +106,7 @@ const SELECT_BELOW = 0.03 // target switches only at rest: zoom is about the foc
 // clicking parks at PASS[0] — the cover full-frame, the pass-through not yet started; a second click finishes it
 const parked = (p: number) => Math.abs(p - PASS[0]) < 0.02
 const coverOf = (id: ScreenId) => document.querySelector(`.cover.${id.toLowerCase()}`)
-// a phone: zones this wide at either edge turn the carousel; a glass narrower than this shows only its wordmark + tagline
+// a phone: zones this wide at either edge turn the carousel; a glass narrower than this shows only its tagline: the name stands in the sky
 const ZONE = 0.24, NARROW = 260
 const FLICK = 120   // px/s: a finger faster than this goes the way it moves, however short the drag
 

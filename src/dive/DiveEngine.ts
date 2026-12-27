@@ -162,7 +162,12 @@ export class DiveEngine {
     this.showed()   // ...the scene is live from here; everything below only sharpens it
 
     let whole = true
-    for (const [i, l] of this.L.entries()) { await this.breathe(); whole = await this.put(UNIT.layer0 + i, l.url, gl.RGBA) && whole; if (this.disposed) return }
+    let coming = picture(this.L[0].url)   // one ahead: the next picture is decoded, off this thread, while this one goes up
+    for (const [i, l] of this.L.entries()) {
+      const pic = await coming, next = this.L[i + 1]; if (this.disposed) return
+      if (next) { coming = picture(next.url); coming.catch(() => {}) }
+      await this.breathe(); whole = await this.put(UNIT.layer0 + i, l.url, gl.RGBA, pic) && whole; if (this.disposed) return
+    }
     await this.breathe()
     if (cfg.lake) { const lake = await load(cfg.lake); if (this.disposed) return; this.upload(UNIT.lake, feather(lake), gl.RED) }
     if (cfg.detail && await this.put(UNIT.det, cfg.detail.url, gl.RGBA).catch(() => false)) {
@@ -206,16 +211,11 @@ export class DiveEngine {
   private nameCropNow() { return Math.max(0, (1 - this.vw * this.over / this.cov.dw) / 2) + (this.panTo ?? this.pan) }   // the visible left edge, image x
   private relayoutName() { if (this.cfg.marks) { if (this.marked !== MOBILE) { this.marked = MOBILE; this.renderMarks(this.cfg.marks) } return } const n = this.cfg.nameTexture; if (n && this.nameCropNow() !== this.nameCrop) { clearTimeout(this.nameT); if (this.nameCrop < 0) this.named = this.renderName(n); else this.nameT = setTimeout(() => this.renderName(n), 150) } } // first render now, re-layouts debounced
   private async renderMarks(m: NonNullable<DiveConfig['marks']>) {
-    const [weight, ...fam] = m.font.split(' '), family = fam.join(' ')
-    await document.fonts.load(`${weight} 200px ${family}`)
+    await Promise.all(m.fonts.map(f => document.fonts.load(f)))
     if (this.disposed) return
-    const c = document.createElement('canvas'); c.width = 2560; const H = c.width / this.imgAspect; c.height = Math.round(H * this.nameBand)
+    const c = document.createElement('canvas'); c.width = 3072; const H = c.width / this.imgAspect; c.height = Math.round(H * this.nameBand)
     const x = c.getContext('2d')!
-    if (MOBILE) for (const w of m.words) {
-      x.font = `${weight} 100px ${family}`; const em = 100 * w.cap * H / x.measureText('H').actualBoundingBoxAscent
-      x.font = `${weight} ${em}px ${family}`; x.letterSpacing = `${-0.03 * em}px`; x.textAlign = 'center'; x.fillStyle = m.color
-      x.fillText(w.text, w.x * c.width, w.baseline * H)
-    }
+    if (MOBILE) for (const w of m.words) w.paint(x, w.cap * H, w.x * c.width, w.baseline * H)
     this.upload(UNIT.name, c, this.gl.RGBA); this.dirty = true; this.seen = [0, 1]; this.wake()
   }
   // px from the pen to the ink of a line's first letter, read from the drawn letter: Safari's actualBoundingBoxLeft is 0 for any

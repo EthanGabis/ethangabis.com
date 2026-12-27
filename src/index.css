@@ -226,7 +226,13 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-
 .mobile .cv-text, .mobile .cv-hint { transition: opacity .3s ease; }
 .cover.narrow .cv-text, .cover.narrow .cv-hint { opacity: 0; }
 .mobile .cv-text { font-size: calc(.047 * var(--W)); } .mobile .cv-hint { font-size: calc(.042 * var(--W)); }
-.mobile .cover.narrow .cv-tag { font-size: calc(.08 * var(--W)); }
+/* at rest the name stands in the sky, so the screen says only what the project does; the full cover comes with the dive */
+.mobile .cover.narrow .cv-mark, .mobile .cover.narrow .cv-pill { display: none; }
+.mobile .cover.narrow .cv-sub { margin: 0; font-size: calc(.05 * var(--W)); font-weight: 700; letter-spacing: .16em; }
+.mobile .cover.narrow .cv-tag { margin-top: .5em; max-width: none; font-size: calc(.112 * var(--W)); line-height: 1.08; letter-spacing: -.02em; }
+.mobile .cover.s3.narrow .cv-tag { margin-top: 0; font-size: calc(.098 * var(--W)); }
+.mobile .cover .cv-body { animation: cover-in .35s ease-out; } .mobile .cover.narrow .cv-body { animation-name: cover-out; }
+@keyframes cover-in { from { opacity: 0; } } @keyframes cover-out { from { opacity: 0; } }
 
 /* a control answers the press itself, not the release */
 .pill, .back, .chev { scale: 1; }
