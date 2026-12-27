@@ -28,15 +28,16 @@ export function sceneFrag(L: DiveLayer[], lake: boolean, det: boolean) {
       float inD = uDetW * float(all(greaterThanEqual(duv, vec2(0.0))) && all(lessThanEqual(duv, vec2(1.0)))); l${i} = mix(l${i}, fd, inD);
       vec2 db = max(max(uBezel.xy - uv${i}, uv${i} - uBezel.zw), 0.0); float bezel = 1.0 - smoothstep(0.0, 0.01, length(db * vec2(uImgAspect, 1.0)));
       r${i} = mix(r${i}, mix(r${i} / uDetScale, 0.0, bezel), inD); }` : '',
-    `c = c * (1.0 - l${i}.a) + l${i}.rgb${lake && l.kind === 'mid' ? ` + sp${i} * l${i}.a` : ''}; r = mix(r, r${i}, l${i}.a);`,
+    `l${i} *= uPlanes; c = c * (1.0 - l${i}.a) + l${i}.rgb${lake && l.kind === 'mid' ? ` + sp${i} * l${i}.a` : ''}; r = mix(r, r${i}, l${i}.a);`,
     `NAME(${i + 1})`,
   ].filter(Boolean).join('\n  ')
   return `#version 300 es
 precision highp float;
+// uPlanes: 0 shows the plate alone, 1 the planes
 uniform sampler2D uPlate, uLake, uName, uDet${L.map((_, i) => `, uL${i}`).join('')};
 uniform float uNameA, uNameBand, uNameY; uniform int uNameAt;
 uniform vec2  uRes; uniform vec4 uCov; uniform float uDpr, uImgAspect;   // uCov: the painting's box, px (x, y, w, h)
-uniform float uZ[${M}], uPre[${M}], uAmp[${M}], uPanL[${M}], uZp, uAmpP, uPanP, uMagP, uZoom, uMag, uFocusE, uPlateE;${L.map((l, i) => l.ground ? ` uniform vec4 uG${i};` : '').join('')}
+uniform float uZ[${M}], uPre[${M}], uAmp[${M}], uPanL[${M}], uZp, uAmpP, uPanP, uMagP, uZoom, uMag, uFocusE, uPlateE, uPlanes;${L.map((l, i) => l.ground ? ` uniform vec4 uG${i};` : '').join('')}
 uniform vec2  uFocus, uPar; uniform float uTime;
 uniform vec4  uDetRect; uniform float uDetW, uDetScale; uniform vec4 uBezel; uniform float uDof;
 uniform vec3  uMoon; uniform float uHorizon;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { configUrls } from './dive/images'
+import { ahead, configUrls } from './dive/images'
 import { useDive } from './dive/useDive'
 import { Meadow, MEADOW } from './scenes/Meadow'
 import { Desert, DESERT, WORLD_NAME, type ScreenId } from './scenes/Desert'
@@ -24,7 +24,7 @@ export default function App() {
   useEffect(() => { const t = setTimeout(() => setLate(true), 2500); return () => clearTimeout(t) }, [])
   const desert = useDive(DESERT, scene === 'desert', !(meadow.ready || late))   // the meadow's monitor is always on, so this must be built for it
   // ...but they start downloading now, while the meadow's shaders compile, so the deferred engine finds them decoded
-  useEffect(() => { const t = setTimeout(() => configUrls(DESERT).forEach(u => { const i = new Image(); i.src = u }), 300); return () => clearTimeout(t) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const t = setTimeout(() => configUrls(DESERT).forEach(ahead), 300); return () => clearTimeout(t) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const sceneRef = useRef(scene); sceneRef.current = scene
   const dsRef = useRef(ds); dsRef.current = ds
   const prevP = useRef(0)

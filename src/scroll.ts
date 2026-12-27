@@ -142,20 +142,35 @@ function notch(d: Dir, fresh = true) {
 }
 
 // touch: a drag, then the glide at the finger's own speed. The axis is locked by the first 8 px: a vertical drag is the
-// dive, a horizontal one never touches p and ends as a `swipe` event (detail ±1, the finger's direction) if it was
-// decisive — dx > 40 px and twice dy — for the desert's carousel. A tap is neither; it arrives as a click.
-let ty = 0, sx = 0, sy = 0, axis: 'h' | 'v' | null = null
-addEventListener('touchstart', e => { const t = e.touches[0]; sx = t.clientX; sy = ty = t.clientY; axis = null; holding = true; spent = false }, { passive: true })
+// dive, a horizontal one never touches p. It goes out as `slide` events for the desert's carousel: dx since the lock, and at
+// the end the finger's speed in px/s. A vertical finger on a moving picture catches it where it is. A tap is neither; it
+// arrives as a click.
+export type Slide = { phase: 'start' | 'move' | 'end'; dx: number; v: number }
+const slide = (phase: Slide['phase'], dx: number, v = 0) => dispatchEvent(new CustomEvent<Slide>('slide', { detail: { phase, dx, v } }))
+let ty = 0, sx = 0, sy = 0, axis: 'h' | 'v' | null = null, trail: [number, number][] = []   // trail: the finger's last 80 ms
+addEventListener('touchstart', e => {
+  if (e.touches.length > 1) return
+  const t = e.touches[0]; sx = t.clientX; sy = ty = t.clientY; axis = null; holding = true; spent = false
+}, { passive: true })
 addEventListener('touchmove', e => {
-  const t = e.touches[0]
-  if (!axis) { const dx = t.clientX - sx, dy = t.clientY - sy; if (Math.hypot(dx, dy) < 8) return; axis = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v'; ty = t.clientY }
-  if (axis === 'h') return
-  const d = (ty - t.clientY) * 2; ty = t.clientY; lastIn = performance.now()
+  const t = e.touches[0], now = performance.now()
+  if (!axis) {
+    const dx = t.clientX - sx, dy = t.clientY - sy; if (Math.hypot(dx, dy) < 8) return
+    axis = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v'; ty = t.clientY
+    if (axis === 'h') { sx = t.clientX; trail = [[now, sx]]; slide('start', 0) }
+    else if (!locked && Math.abs((tw?.to ?? goal ?? p) - p) > MOTION.near) { tw = null; goal = null; vel = 0; pending = 0 }
+  }
+  if (axis === 'h') { trail = [...trail.filter(q => now - q[0] < 80), [now, t.clientX]]; return slide('move', t.clientX - sx) }
+  const d = (ty - t.clientY) * 2; ty = t.clientY; lastIn = now
   if (!spent) drag(d)
 }, { passive: true })
 const release = (e: TouchEvent) => {
+  if (e.touches.length) return
   holding = false; lastIn = -1e9               // settles on the next frame
-  if (axis === 'h') { const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy; if (Math.abs(dx) > 40 && Math.abs(dx) > 2 * Math.abs(dy)) dispatchEvent(new CustomEvent('swipe', { detail: Math.sign(dx) })) }
+  if (axis !== 'h') return
+  const now = performance.now(), q = trail.find(q => now - q[0] < 100), x = trail[trail.length - 1][1]   // a finger that stopped first has no speed
+  slide('end', x - sx, q && now - q[0] > 4 ? (x - q[1]) / (now - q[0]) * 1000 : 0)
+  axis = null
 }
 addEventListener('touchend', release, { passive: true }); addEventListener('touchcancel', release, { passive: true })
 

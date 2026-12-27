@@ -8,7 +8,7 @@ import type { Dive } from '../dive/useDive'
 import { BLEED } from '../bleed'
 import { MOBILE, art } from '../mobile'
 import { REDUCED } from '../reduced'
-import { scroll } from '../scroll'
+import { scroll, type Slide } from '../scroll'
 import { MonitorWorld } from '../worlds/MonitorWorld'
 import { DemoWorld } from '../worlds/DemoWorld'
 import { MicWorld } from '../worlds/MicWorld'
@@ -104,7 +104,8 @@ const SELECT_BELOW = 0.03 // target switches only at rest: zoom is about the foc
 const parked = (p: number) => Math.abs(p - PASS[0]) < 0.02
 const coverOf = (id: ScreenId) => document.querySelector(`.cover.${id.toLowerCase()}`)
 // a phone: zones this wide at either edge turn the carousel; a glass narrower than this shows only its wordmark + tagline
-const ZONE = 0.24, NARROW = 260, PAN_MS = 480
+const ZONE = 0.24, NARROW = 260
+const FLICK = 120   // px/s: a finger faster than this goes the way it moves, however short the drag
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi)
 
@@ -178,6 +179,7 @@ export function Desert({ dive, active, lit, mobile, onState }: { dive: Dive; act
   const [park, setPark] = useState(false)   // at a cover every click navigates: in on it, back out off it
   const press = useRef<{ id: ScreenId | null; till: number }>({ id: null, till: 0 })   // 60 ms of brighter glow on mousedown
   const text = useRef<HTMLDivElement>(null), car = useRef<HTMLDivElement>(null)   // car: the phone's carousel chrome (chevrons + dots)
+  const ones = useRef<(HTMLDivElement | null)[]>([])   // the phone's three texts
   const glows = useRef<Partial<Record<ScreenId, HTMLDivElement | null>>>({})
   // hover light eases in/out instead of switching: per-screen 0..1, rising with a 220 ms time constant, falling with 420 ms
   const hoverAmt = useRef<Record<ScreenId, number>>({ S1: 0, S2: 0, S3: 0 }); const lastT = useRef(0)
@@ -189,9 +191,10 @@ export function Desert({ dive, active, lit, mobile, onState }: { dive: Dive; act
   const feeds = useRef(Object.fromEntries(IDS.map(id => [id, (cb: (f: WorldFrame) => void) => { subs.current[id].add(cb); return () => { subs.current[id].delete(cb) } }])) as Record<ScreenId, Feed>).current
 
   const select = (id: ScreenId) => { dive.setTarget(id); setTargetState(id) }
-  // a phone: the carousel. The target is the index; the crop slides so its glass sits at the screen's centre (the boot config
-  // carries the first pan — this only follows changes). Steps come from the side zones, the chevrons and horizontal swipes.
-  useEffect(() => { dive.engine.current?.setPan(mobile ? panTo(target) : 0, PAN_MS) }, [mobile, target]) // eslint-disable-line react-hooks/exhaustive-deps
+  // a phone: the carousel. The target is the index; the crop glides so its glass sits at the screen's centre (the boot config
+  // carries the first pan — this only follows changes). Steps come from the side zones and the chevrons; a finger holds the row
+  // itself (onSlide below).
+  useEffect(() => { dive.engine.current?.setPan(mobile ? panTo(target) : 0, mobile) }, [mobile, target]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { dive.engine.current?.raise(lit) }, [lit, dive.ready]) // eslint-disable-line react-hooks/exhaustive-deps
   const step = (d: number) => { const i = IDS.indexOf(st.current.target) + d; if (i >= 0 && i < IDS.length && (dive.engine.current?.progress ?? 0) < SELECT_BELOW) select(IDS[i]) }
   // the one click path — pointer or Enter/Space on a focused screen. It only ever moves the same scroll progress the wheel
@@ -240,10 +243,26 @@ export function Desert({ dive, active, lit, mobile, onState }: { dive: Dive; act
       else if (h.inside) { if (h.id === st.current.target) go(h.id, false); else select(h.id) }
       else if (ev.clientX < ZONE * innerWidth) step(-1); else if (ev.clientX > (1 - ZONE) * innerWidth) step(1)
     }
-    const onSwipe = (ev: Event) => { if (MOBILE) step(-(ev as CustomEvent<number>).detail) }   // the row follows the finger
+    // the row is in the hand: one to one with the finger, caught where it is even in mid-glide, softer past either end, and let
+    // go at the finger's speed to the computer it was thrown at. One gesture is one computer.
+    let grab: { pan: number; i: number } | null = null
+    const onSlide = (ev: Event) => {
+      const e = dive.engine.current, { phase, dx, v } = (ev as CustomEvent<Slide>).detail; if (!e || !MOBILE) return
+      if (phase === 'start') grab = e.progress < SELECT_BELOW && !st.current.arrived ? { pan: e.panNow, i: IDS.indexOf(st.current.target) } : null
+      if (!grab) return
+      const lo = panTo(IDS[0]), hi = panTo(IDS[IDS.length - 1]), w = e.coverWidth, raw = grab.pan - dx / w, room = innerWidth / w
+      const soft = (x: number) => x * room * 0.55 / (room + 0.55 * x)
+      const at = REDUCED ? grab.pan : raw < lo ? lo - soft(lo - raw) : raw > hi ? hi + soft(raw - hi) : raw
+      if (phase !== 'end') return e.setPan(at)
+      const thrown = Math.abs(v) > FLICK ? -Math.sign(v) : Math.abs(dx) > innerWidth * 0.35 ? -Math.sign(dx) : 0
+      // a drag that turns back before it ends stays where it began
+      const d = thrown && Math.sign(thrown) === -Math.sign(dx) ? thrown : 0, i = clamp(grab.i + d, 0, IDS.length - 1); grab = null
+      e.setPan(panTo(IDS[i]), true, raw < lo || raw > hi ? 0 : -v / w)
+      if (IDS[i] !== st.current.target) select(IDS[i])
+    }
     const onDown = (ev: PointerEvent) => { const h = hit(ev.clientX, ev.clientY); press.current = { id: h.inside ? h.id : null, till: performance.now() + 60 } }
-    addEventListener('pointermove', onMove, { passive: true }); addEventListener('pointerdown', onDown, { passive: true }); addEventListener('wheel', onWheel, { passive: true }); addEventListener('click', onClick); addEventListener('swipe', onSwipe)
-    return () => { removeEventListener('pointermove', onMove); removeEventListener('pointerdown', onDown); removeEventListener('wheel', onWheel); removeEventListener('click', onClick); removeEventListener('swipe', onSwipe); setHover(null) }
+    addEventListener('pointermove', onMove, { passive: true }); addEventListener('pointerdown', onDown, { passive: true }); addEventListener('wheel', onWheel, { passive: true }); addEventListener('click', onClick); addEventListener('slide', onSlide)
+    return () => { removeEventListener('pointermove', onMove); removeEventListener('pointerdown', onDown); removeEventListener('wheel', onWheel); removeEventListener('click', onClick); removeEventListener('slide', onSlide); setHover(null) }
   }, [active]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => dive.onFrame(({ p, targetId }: FrameInfo) => {
@@ -254,6 +273,9 @@ export function Desert({ dive, active, lit, mobile, onState }: { dive: Dive; act
     text.current!.style.transform = MOBILE ? '' : `translate3d(${Math.max(n[0], 40)}px, ${Math.max(n[1], 36)}px, 0)`
     text.current!.style.opacity = String(1 - smooth(0, 0.12, p))
     text.current!.style.visibility = p > 0.12 ? 'hidden' : ''
+    if (MOBILE) IDS.forEach((id, i) => {   // each project's text belongs to its computer: it comes and goes with the row, not on a clock
+      const el = ones.current[i]; if (el) el.style.setProperty('--near', String(1 - smooth(0.03, 0.14, Math.abs(e.panNow - panTo(id)))))
+    })
     if (car.current) car.current.style.opacity = String(1 - smooth(0, 0.12, p))
     const a = p >= ARRIVE; if (a !== st.current.arrived) setArrived(a)
     const k = parked(p); if (k !== st.current.park) setPark(k)
@@ -297,7 +319,7 @@ export function Desert({ dive, active, lit, mobile, onState }: { dive: Dive; act
       </div>}
       {mobile ? <div className={`desert-text ${lit ? 'in' : ''}`} ref={text}>
         <h1 className="h-name">Two things I built this year</h1>
-        {IDS.map(id => <div key={id} className={`h-one ${id === target ? 'on' : ''}`} inert={id !== target}>
+        {IDS.map((id, i) => <div key={id} ref={el => { ones.current[i] = el }} className={`h-one ${id === target ? 'on' : ''}`} inert={id !== target}>
           <p>{PHONE_LINE[id]}</p>
           <p className="h-links">{id === 'S3' ? <Out href={MIC_URL} icon="out">hebrew-tts.com</Out> : <><Out href={REPO_URL} icon="github">Code</Out><Out href={PAPER_URL} icon="page">Paper</Out></>}</p>
         </div>)}

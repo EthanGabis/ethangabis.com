@@ -5,8 +5,9 @@
 import { BLEED } from '../bleed'
 import { MOBILE } from '../mobile'
 import type { DiveConfig, DiveLayer, FrameInfo, LayerKind, Quad } from './config'
-import { configUrls, feather, load } from './images'
-import { adj, area, basisToPoints, clipRect, easeIn, I3, inOutCubic, lerpTable, mul, norm, roundQuad, smooth, warp, type M3 } from './math'
+import { ahead, configUrls, feather, load, picture, repaint, type Picture } from './images'
+import { report } from '../report'
+import { adj, area, basisToPoints, clipRect, easeIn, I3, lerpTable, mul, norm, roundQuad, smooth, warp, type M3 } from './math'
 import { postFrag, sceneFrag, VERT } from './shaders'
 
 const FIT = 1.05 // at p=1 the focus quad overfills the viewport by this much
@@ -16,6 +17,7 @@ const OVERSCAN = 1.015, PARALLAX = 0.008, MAX_LAYERS = 8
 // instead of being swallowed by it (.60) or reappearing to its right (unbounded). Shrink-only; the subtitle scales with it.
 const NAME_END = 0.527
 const AMP: Partial<Record<LayerKind, number>> = { sky: 0.10, mtn: 0.25, mid: 0.55 } // default cursor parallax amplitude per kind (fraction of the front's)
+const PAN_K = 13   // 1/s: the sideways glide from computer to computer (about half a second)
 const RISE = 0.15, RISE_MS = 1100   // how far below its place a name starts (fraction of the painting's height), and how long it takes
 const UNIT = { lake: 1, plate: 2, det: 3, name: 4, layer0: 5 } // texture units (0 = the scene FBO)
 
@@ -31,10 +33,10 @@ export class DiveEngine {
   private sceneTex: WebGLTexture; private fbo: WebGLFramebuffer; private texs: WebGLTexture[] = []
   private L: DiveLayer[]; private exp: number[]; private amp: number[]; private pk: number[]; private plateAt: number
   private zArr: Float32Array; private panArr: Float32Array
-  private pan = 0; private panTw: { from: number; to: number; t0: number; ms: number } | null = null
+  private pan = 0; private panV = 0; private panTo: number | null = null; private panAt = 0
   private nameAt = -1; private nameBand = 1; private band0 = 1; private nameCrop = -1; private marked = false; private risen = false; private rise = 0; private riseFrom = 0; private riseAt = 0; private nameT = 0
   private focus: Target; private targets: Target[]
-  private imgAspect = 16 / 9; private plateW = 3840; private texReady = false; private det = false
+  private imgAspect = 16 / 9; private plateW = 3840; private texReady = false; private units: WebGLTexture[] = []; private whole = false; private planes = 0; private det = false
   private vw = 1; private vh = 1; private dpr = 1; private scale = 1; private lnZmax = 1; private srcRect: M3 = I3; private over: number; private parallax: number
   private cov = { dw: 1, dh: 1, ox: 0, oy: 0 }
   private p = 0; private targetP = 0; private pinned: number | null = null
@@ -48,7 +50,7 @@ export class DiveEngine {
 
   constructor(canvas: HTMLCanvasElement, cfg: DiveConfig) {
     this.canvas = canvas; this.cfg = cfg
-    for (const u of configUrls(cfg)) load(u)   // first thing: the images are on the wire before the shaders compile
+    for (const u of configUrls(cfg)) ahead(u)   // first thing: the images are on the wire before the shaders compile
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' })
     if (!gl) throw new Error('WebGL2 is required')
     this.gl = gl
@@ -66,7 +68,7 @@ export class DiveEngine {
     this.targets = cfg.targets.map(t => { const [w, h] = t.coverSize ?? [1, 1], layer = t.layer ?? N - 1; return { ...t, layer, amp: this.amp[layer], pk: this.pk[layer], matrix: '', clip: 'none', coverMatrix: '', paneMatrix: '', coverSrc: basisToPoints([[0, 0], [w, 0], [w, h], [0, h]]), coverRect: [], R: [], Rsrc: I3, slot: [1, 1] } })
     this.focus = this.targets.find(t => t.id === cfg.focusTargetId) ?? this.targets[0]
 
-    this.S = this.program(sceneFrag(L, !!cfg.lake, !!cfg.detail), ['uPlate', 'uLake', 'uName', 'uDet', ...L.map((_, i) => `uL${i}`), ...L.flatMap((l, i) => l.ground ? [`uG${i}`] : []), 'uNameA', 'uNameBand', 'uNameY', 'uNameAt', 'uRes', 'uCov', 'uDpr', 'uImgAspect', 'uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP', 'uZoom', 'uMag', 'uFocusE', 'uPlateE', 'uFocus', 'uPar', 'uTime', 'uDetRect', 'uDetW', 'uDetScale', 'uBezel', 'uDof', 'uMoon', 'uHorizon'])
+    this.S = this.program(sceneFrag(L, !!cfg.lake, !!cfg.detail), ['uPlate', 'uLake', 'uName', 'uDet', ...L.map((_, i) => `uL${i}`), ...L.flatMap((l, i) => l.ground ? [`uG${i}`] : []), 'uNameA', 'uNameBand', 'uNameY', 'uNameAt', 'uRes', 'uCov', 'uDpr', 'uImgAspect', 'uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP', 'uZoom', 'uMag', 'uFocusE', 'uPlateE', 'uPlanes', 'uFocus', 'uPar', 'uTime', 'uDetRect', 'uDetW', 'uDetScale', 'uBezel', 'uDof', 'uMoon', 'uHorizon'])
     this.P = this.program(postFrag(cfg.lite ? 8 : 16), ['uScene', 'uRes', 'uDpr', 'uFpx', 'uDof', 'uTime', 'uFade', 'uHinv'])
     const vbo = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
@@ -91,7 +93,7 @@ export class DiveEngine {
       gl.uniform4f(this.S.uBezel, Math.min(...bx) - 0.010, Math.min(...by) - 0.012, Math.max(...bx) + 0.010, Math.max(...by) + 0.030) }
     gl.uniform1fv(this.S.uPre, L.map(l => l.preScale ?? 1)); gl.uniform1fv(this.S.uAmp, this.amp)
     const moon = L.find(l => l.moon)?.moon
-    gl.uniform3f(this.S.uMoon, moon?.cx ?? 0, moon?.cy ?? 0, moon?.r ?? 0); gl.uniform1f(this.S.uHorizon, cfg.horizon ?? 1); gl.uniform1f(this.S.uPlateE, this.exp[this.plateAt])
+    gl.uniform3f(this.S.uMoon, moon?.cx ?? 0, moon?.cy ?? 0, moon?.r ?? 0); gl.uniform1f(this.S.uHorizon, cfg.horizon ?? 1)
     gl.useProgram(this.P.prog!); gl.uniform1i(this.P.uScene, 0)
 
     const NONE = new Uint8Array(4)
@@ -119,7 +121,7 @@ export class DiveEngine {
   }
   private texture(unit: number, mip: boolean, aniso = mip && this.gl.getExtension('EXT_texture_filter_anisotropic')) {
     const gl = this.gl, t = gl.createTexture()!
-    this.texs.push(t)
+    this.texs.push(t); this.units[unit] = t
     gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
@@ -141,32 +143,52 @@ export class DiveEngine {
   // the backplate first (at rest it is the whole painting, so the scene can already be shown), then the planes, then the
   // decorations — a frame apart, so the page never freezes. Hidden tabs skip the waiting: no one is watching, and rAF is paused.
   private breathe() { return document.visibilityState === 'visible' ? new Promise<void>(res => requestAnimationFrame(() => res())) : Promise.resolve() }
+  // The planes show together or not at all. Until every one is up, and for good if one never comes, the plate stands alone:
+  // it is the same painting, flat. A mix of the two would show the plate's own figures next to the planes'.
   private async loadAll() {
     const { cfg, gl } = this
-    const plateP = load(cfg.backplate ?? cfg.layers[0].url)
-    const layersP = this.L.map(l => load(l.url))
-    const lakeP = cfg.lake ? load(cfg.lake) : null
-    const detailP = cfg.detail ? load(cfg.detail.url).catch(() => null) : null
-
-    const plate = await plateP
+    const plate = await picture(cfg.backplate ?? cfg.layers[0].url)
     if (this.disposed) return
-    this.imgAspect = plate.naturalWidth / plate.naturalHeight; this.plateW = plate.naturalWidth
-    this.upload(UNIT.plate, plate, gl.RGB)
+    const [w, h] = plate instanceof HTMLImageElement ? [plate.naturalWidth, plate.naturalHeight] : [plate.width, plate.height]
+    this.imgAspect = w / h; this.plateW = w
+    if (!await this.put(UNIT.plate, cfg.backplate ?? cfg.layers[0].url, gl.RGB, plate)) console.warn('the plate is empty')
+    if (this.disposed) return
     this.texReady = true; this.resize(); this.showed()   // ...the scene is live from here; everything below only sharpens it
 
-    const layers: HTMLImageElement[] = []
-    for (const q of layersP) { await this.breathe(); const img = await q; if (this.disposed) return; layers.push(img); this.upload(UNIT.layer0 + layers.length - 1, img, gl.RGBA); this.wake() }
+    let whole = true
+    for (const [i, l] of this.L.entries()) { await this.breathe(); whole = await this.put(UNIT.layer0 + i, l.url, gl.RGBA) && whole; if (this.disposed) return }
     await this.breathe()
-    const [lake, detail] = await Promise.all([lakeP, detailP])
-    if (this.disposed) return
-    if (lake) this.upload(UNIT.lake, feather(lake), gl.RED)
-    if (detail && cfg.detail) {
-      this.upload(UNIT.det, detail, gl.RGBA)
+    if (cfg.lake) { const lake = await load(cfg.lake); if (this.disposed) return; this.upload(UNIT.lake, feather(lake), gl.RED) }
+    if (cfg.detail && await this.put(UNIT.det, cfg.detail.url, gl.RGBA).catch(() => false)) {
+      if (this.disposed) return
       gl.useProgram(this.S.prog!); gl.uniform4f(this.S.uDetRect, ...cfg.detail.rect); gl.uniform1f(this.S.uDetScale, cfg.detail.sourceScale)
       this.det = true
     }
+    if (this.disposed) return
     const err = gl.getError(); if (err) console.error('GL error after upload:', err)
+    this.whole = whole; report({ done: this.L[0].url, whole, err })
     this.resize(); this.wake()
+  }
+  // one picture into its texture. On a phone the texture is looked at afterwards, and an empty one is painted again another way.
+  private async put(unit: number, url: string, fmt: number, src?: Picture) {
+    const t0 = performance.now(), pic = src ?? await picture(url); if (this.disposed) return false
+    this.upload(unit, pic, fmt); const kind = pic.constructor.name
+    const first = MOBILE ? this.look(unit, pic.width, pic.height) : 255; let alpha = first
+    if ('close' in pic) pic.close()
+    if (!alpha) { const c = await repaint(url); if (this.disposed) return false; this.upload(unit, c, fmt); alpha = this.look(unit, c.width, c.height); c.width = c.height = 0 }
+    report({ url, kind, first, alpha, ms: Math.round(performance.now() - t0) })
+    return alpha > 0
+  }
+  // the largest alpha in the texture's smallest mips: 0 is an empty texture
+  private look(unit: number, w: number, h: number) {
+    const gl = this.gl, level = Math.floor(Math.log2(Math.max(w, h))) - 2, lw = Math.max(1, w >> level), lh = Math.max(1, h >> level), px = new Uint8Array(lw * lh * 4)
+    const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.units[unit], level)
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+    if (ok) gl.readPixels(0, 0, lw, lh, gl.RGBA, gl.UNSIGNED_BYTE, px)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f)
+    if (unit === UNIT.plate) return ok && px.some((v, i) => i % 4 < 3 && v > 0) ? 255 : 0   // no alpha of its own: any colour will do
+    return ok ? px.reduce((m, v, i) => i % 4 === 3 ? Math.max(m, v) : m, 0) : 0
   }
   // hero name at 4K-frame scale (top band only), premultiplied + mipmapped like the planes. The subtitle is drawn into the
   // SAME canvas, directly below the name and left-aligned to it, so the pair is one texture with one transform: identical
@@ -175,7 +197,7 @@ export class DiveEngine {
   // only enough to keep NAME_KEEP of the name left of the peak — clearing the peak entirely is never the goal.
   // Portrait (nameTexture.portrait): one word per line at x of the visible width, shrunk so the last line's tail ends inside
   // the peak's measured silhouette at its own baseline; the subtitle wraps to the sky wedge left of the peak.
-  private nameCropNow() { return Math.max(0, (1 - this.vw * this.over / this.cov.dw) / 2) + (this.panTw?.to ?? this.pan) }   // the visible left edge, image x
+  private nameCropNow() { return Math.max(0, (1 - this.vw * this.over / this.cov.dw) / 2) + (this.panTo ?? this.pan) }   // the visible left edge, image x
   private relayoutName() { if (this.cfg.marks) { if (this.marked !== MOBILE) { this.marked = MOBILE; this.renderMarks(this.cfg.marks) } return } const n = this.cfg.nameTexture; if (n && this.nameCropNow() !== this.nameCrop) { clearTimeout(this.nameT); this.nameT = setTimeout(() => this.renderName(n), this.nameCrop < 0 ? 0 : 150) } } // first render now, re-layouts debounced
   private async renderMarks(m: NonNullable<DiveConfig['marks']>) {
     const [weight, ...fam] = m.font.split(' '), family = fam.join(' ')
@@ -315,10 +337,13 @@ export class DiveEngine {
   }
   setPointer(x: number, y: number) { this.parTarget[0] = x; this.parTarget[1] = y; if (this.p < 0.9 || this.targetP < 0.9) this.wake() }   // past .9 the parallax has faded out
   // slide the crop sideways: the frame's centre shows image x = 0.5 + v (on a plane with pan 1). The zoom is about the focus,
-  // so the pan fades with 1/zoom and the dive lands on the target exactly as without it. ms > 0: easeInOutCubic there.
-  setPan(v: number, ms = 0) {
-    if (!ms || this.reduced || Math.abs(v - this.pan) < 1e-6) { this.pan = v; this.panTw = null }
-    else this.panTw = { from: this.pan, to: v, t0: performance.now(), ms }
+  // so the pan fades with 1/zoom and the dive lands on the target exactly as without it. `glide`: a critically damped spring
+  // from where the crop is now, at the speed it has now, or at `v0` (per second), the finger's own.
+  get coverWidth() { return this.cov.dw }   // px: a pan of 1
+  get panNow() { return this.pan }
+  setPan(v: number, glide = false, v0 = this.panV) {
+    if (!glide || this.reduced) { this.pan = v; this.panV = 0; this.panTo = null }
+    else { if (this.panTo == null) this.panAt = performance.now(); this.panTo = v; this.panV = v0 }
     this.relayoutName(); this.wake()
   }
   // the names (cfg.marks) come up from behind the ground, or go back down
@@ -391,7 +416,11 @@ export class DiveEngine {
     const { gl, canvas, cfg, cov, vw, vh } = this
     const p = this.p = this.pinned ?? this.targetP   // no smoothing here: src/scroll.ts owns the motion, and a second filter is only delay
     const lnZ = easeIn(p) * this.lnZmax, zoom = this.zoom = Math.exp(lnZ)
-    if (this.panTw) { const w = this.panTw, t = Math.min((now - w.t0) / w.ms, 1); this.pan = w.from + (w.to - w.from) * inOutCubic(t); if (t >= 1) this.panTw = null }
+    if (this.panTo != null) {   // the exact solution of the spring, as in src/scroll.ts
+      const dt = Math.min(Math.max((now - this.panAt) / 1000, 0), 0.05), x = this.pan - this.panTo, c = this.panV + PAN_K * x, e = Math.exp(-PAN_K * dt); this.panAt = now
+      this.pan = this.panTo + (x + c * dt) * e; this.panV = (this.panV - PAN_K * c * dt) * e
+      if (Math.abs(this.pan - this.panTo) < 1e-4 && Math.abs(this.panV) < 2e-3) { this.pan = this.panTo; this.panV = 0; this.panTo = null }
+    }
 
     const par = this.par, parTarget = this.parTarget
     par[0] += (parTarget[0] - par[0]) * 0.06; par[1] += (parTarget[1] - par[1]) * 0.06
@@ -422,8 +451,12 @@ export class DiveEngine {
       gl.uniform2f(S.uRes, vw, vh); gl.uniform4f(S.uCov, cov.ox, cov.oy, cov.dw, cov.dh); gl.uniform1f(S.uDpr, this.dpr); gl.uniform1f(S.uImgAspect, this.imgAspect)
       const mag = cfg.dofMagnification * cov.dw / this.plateW * smooth(0.15, 0.3, p)
       for (let i = 0; i < this.zArr.length; i++) { this.zArr[i] = z(i); this.panArr[i] = this.pan * (this.pk[i] ?? 1) }
+      // the planes take over from the plate only at rest, where the two are the same picture
+      if (this.whole && !this.planes && (p < 0.01 || p > 0.99)) this.planes = 1
+      const at = this.planes ? this.plateAt : this.focus.layer   // a plate that stands alone goes with the glass, so the dive still lands
+      gl.uniform1f(S.uPlanes, this.planes); gl.uniform1f(S.uPlateE, this.exp[at])
       gl.uniform1fv(S.uZ, this.zArr); gl.uniform1fv(S.uPanL, this.panArr); gl.uniform1f(S.uZoom, zoom); gl.uniform1f(S.uMag, mag)
-      gl.uniform1f(S.uZp, z(this.plateAt)); gl.uniform1f(S.uAmpP, this.amp[this.plateAt]); gl.uniform1f(S.uPanP, this.pan * this.pk[this.plateAt]); gl.uniform1f(S.uMagP, mag * z(this.plateAt)); gl.uniform1f(S.uFocusE, this.exp[this.focus.layer])
+      gl.uniform1f(S.uZp, z(at)); gl.uniform1f(S.uAmpP, this.amp[at]); gl.uniform1f(S.uPanP, this.pan * this.pk[at]); gl.uniform1f(S.uMagP, mag * z(at)); gl.uniform1f(S.uFocusE, this.exp[this.focus.layer])
       gl.uniform2f(S.uFocus, F[0], F[1]); gl.uniform2f(S.uPar, parUV[0], parUV[1])
       gl.uniform1f(S.uTime, time)
       gl.uniform1f(S.uDof, dof)
@@ -461,7 +494,7 @@ export class DiveEngine {
     const info: FrameInfo = { p, zoom, H, s, targetId: this.focus.id, quad, cover: area(clipRect(T, vw, vh)) / (vw * vh) }
     for (const cb of this.cbs) cb(info)
 
-    const still = Math.abs(this.targetP - p) < 1e-4 && Math.hypot(parTarget[0] - par[0], parTarget[1] - par[1]) < 1e-4 && !this.panTw && !this.riseAt
+    const still = Math.abs(this.targetP - p) < 1e-4 && Math.hypot(parTarget[0] - par[0], parTarget[1] - par[1]) < 1e-4 && this.panTo == null && !this.riseAt
     return still && this.texReady
   }
 }

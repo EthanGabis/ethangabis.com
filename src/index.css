@@ -201,7 +201,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-
 .mobile .h-name { position: absolute; left: 0; top: calc(var(--st) + 8px); margin: 0; font-size: 17px; font-weight: 600; line-height: 33px; letter-spacing: -.01em; }   /* one row with the GitHub pill */
 /* one project at a time, between the moon and its own name in the sky (MARKS in Desert.tsx) */
 .h-one { position: absolute; left: 0; right: 0; top: calc(var(--st) + .245 * var(--vis)); text-align: center; --d: 160ms; }
-.desert-text.in > .h-one:not(.on) { opacity: 0; translate: none; transition: opacity .15s ease; }
+.h-one > * { opacity: var(--near, 0); }
 .h-one p { margin: 0; font-size: 16px; } .h-one .h-links { justify-content: center; margin-top: 8px; } .h-one:not(.on) a { pointer-events: none; }
 .mobile .links { top: calc(8px + var(--st)); right: 16px; }
 .mobile .back { left: 50%; bottom: calc(14px + var(--sb)); transform: translateX(-50%); }
@@ -226,6 +226,12 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-
 .cover.narrow .cv-text, .cover.narrow .cv-hint { opacity: 0; }
 .mobile .cv-text { font-size: calc(.047 * var(--W)); } .mobile .cv-hint { font-size: calc(.042 * var(--W)); }
 .mobile .cover.narrow .cv-tag { font-size: calc(.08 * var(--W)); }
+
+/* a control answers the press itself, not the release */
+.pill, .back, .chev { scale: 1; }
+.links .pill, .bar .pill, .h-links .pill, .back, .chev { transition-property: scale, opacity, background, color; transition-duration: .25s; }
+.pill:active, .back:active { scale: .95; transition-duration: .08s; }
+.chev:active { scale: .85; color: #fff; transition-duration: .08s; }
 
 /* html.reduced: prefers-reduced-motion (src/reduced.ts) — static screens, click-to-enter */
 .reduced .desert-text *, .reduced .carousel > *, .reduced .stage, .reduced .back, .reduced .links, .reduced .bar, .reduced .mic-cta, .reduced .mic-note { transition: none; }

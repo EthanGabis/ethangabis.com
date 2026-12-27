@@ -1,7 +1,6 @@
 // Easing curves, and the plane geometry behind the camera: homographies (3x3, row-major), clipping and rounded quads.
 export const smooth = (a: number, b: number, x: number) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t) }
 export const easeIn = (p: number) => { if (p >= 0.08) return p; const t = p / 0.08; return p * t * (2 - t) }
-export const inOutCubic = (t: number) => t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2
 // linear interpolation in a [key, value] table sorted by key, clamped at the ends
 export const lerpTable = (tab: [number, number][], k: number) => {
   if (k <= tab[0][0]) return tab[0][1]
