@@ -1,7 +1,7 @@
 import { Out } from '../Chrome'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { DiveConfig, FrameInfo, Quad } from '../dive/config'
-import { smooth } from '../dive/math'
+import { smooth, warp } from '../dive/math'
 import { DiveScene } from '../dive/DiveScene'
 import { centroid, inBox, inQuad, place } from '../dive/hit'
 import type { Dive } from '../dive/useDive'
@@ -208,9 +208,23 @@ export function Desert({ dive, active, lit, around, mobile, onState }: { dive: D
     if (car.current) car.current.style.opacity = String(Math.min(n.car * k, FULL))
   }
   useEffect(veil, []) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => around.onFrame(({ p }) => {
-    const t = Math.max(FAINT, smooth(0.4, 0.8, p)), c = Math.max(FAINT, smooth(0.7, 0.95, p)); if (t === near.current.text && c === near.current.car) return
-    near.current = { text: t, car: c }; veil()
+  // On a phone the names come up from behind the dunes in the same movement, and the row, if it was left at a side computer,
+  // slides back to the middle on the way out: the small monitor always shows all three. Everything here follows the zoom, so it
+  // runs backwards as well.
+  const here = useRef(active), left = useRef(panTo('S2')); here.current = active
+  useEffect(() => {
+    const e = dive.engine.current; if (!e || !MOBILE) return
+    if (active) e.setPan(panTo(st.current.target), true); else left.current = e.panNow
+  }, [active, dive.ready]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => around.onFrame(({ p, quad, H }) => {
+    const t = Math.max(FAINT, smooth(0.5, 0.88, p)), c = Math.max(FAINT, smooth(0.7, 0.95, p))
+    if (t !== near.current.text || c !== near.current.car) { near.current = { text: t, car: c }; veil() }
+    const e = dive.engine.current; if (!e || !MOBILE || here.current) return
+    const mid = panTo('S2'), k = smooth(0.45, 1, p), xs = quad.map(q => warp(H, q)[0]), l = Math.max(xs[0], xs[3]), r = Math.min(xs[1], xs[2])
+    const seen: [number, number] = k > 0 ? [clamp(-l / (r - l) - 0.06, 0, 1), clamp((innerWidth - l) / (r - l) + 0.06, 0, 1)] : [0, 1]
+    e.approach(REDUCED ? 1 : smooth(0.48, 0.96, p), mid + (left.current - mid) * k, seen)
+    if (p > 0) return
+    dive.rest(); if (st.current.target !== 'S2') { left.current = mid; select('S2') }   // back at the start: the middle one is next again
   }), [around.onFrame]) // eslint-disable-line react-hooks/exhaustive-deps
   const step = (d: number) => { const i = IDS.indexOf(st.current.target) + d; if (i >= 0 && i < IDS.length && (dive.engine.current?.progress ?? 0) < SELECT_BELOW) select(IDS[i]) }
   // the one click path — pointer or Enter/Space on a focused screen. It only ever moves the same scroll progress the wheel

@@ -18,6 +18,7 @@ const OVERSCAN = 1.015, PARALLAX = 0.008, MAX_LAYERS = 8
 const NAME_END = 0.527
 const AMP: Partial<Record<LayerKind, number>> = { sky: 0.10, mtn: 0.25, mid: 0.55 } // default cursor parallax amplitude per kind (fraction of the front's)
 const PAN_K = 13   // 1/s: the sideways glide from computer to computer (about half a second)
+const RISE = 0.15   // how far below its place a name (cfg.marks) starts, behind the ground: a fraction of the painting's height
 const HOLE = { px: 28, k: 0.08 }   // the glass hides the painting: nothing is drawn there, up to this far inside its edge (px: past the blur's reach; k: of its size, past its round corners)
 const UNIT = { lake: 1, plate: 2, det: 3, name: 4, layer0: 5 } // texture units (0 = the scene FBO)
 
@@ -34,6 +35,7 @@ export class DiveEngine {
   private L: DiveLayer[]; private exp: number[]; private amp: number[]; private pk: number[]; private plateAt: number
   private zArr: Float32Array; private panArr: Float32Array
   private pan = 0; private panV = 0; private panTo: number | null = null; private panAt = 0
+  private rise = 1; private seen: [number, number] = [0, 1]; private dirty = true; private clock = 0; private clockAt = 0
   private nameAt = -1; private nameBand = 1; private band0 = 1; private nameCrop = -1; private marked = false; private nameT = 0
   private focus: Target; private targets: Target[]
   private imgAspect = 16 / 9; private plateW = 3840; private texReady = false; private units: WebGLTexture[] = []; private whole = false; private planes = 0; private det = false
@@ -68,7 +70,7 @@ export class DiveEngine {
     this.targets = cfg.targets.map(t => { const [w, h] = t.coverSize ?? [1, 1], layer = t.layer ?? N - 1; return { ...t, layer, amp: this.amp[layer], pk: this.pk[layer], matrix: '', clip: 'none', coverMatrix: '', paneMatrix: '', coverSrc: basisToPoints([[0, 0], [w, 0], [w, h], [0, h]]), coverRect: [], R: [], Rsrc: I3, slot: [1, 1] } })
     this.focus = this.targets.find(t => t.id === cfg.focusTargetId) ?? this.targets[0]
 
-    this.S = this.program(sceneFrag(L, !!cfg.lake, !!cfg.detail), ['uPlate', 'uLake', 'uName', 'uDet', ...L.map((_, i) => `uL${i}`), ...L.flatMap((l, i) => l.ground ? [`uG${i}`] : []), 'uNameA', 'uNameBand', 'uNameAt', 'uRes', 'uCov', 'uDpr', 'uImgAspect', 'uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP', 'uZoom', 'uMag', 'uFocusE', 'uPlateE', 'uPlanes', 'uFocus', 'uPar', 'uTime', 'uDetRect', 'uDetW', 'uDetScale', 'uBezel', 'uDof', 'uMoon', 'uHorizon', 'uHole'])
+    this.S = this.program(sceneFrag(L, !!cfg.lake, !!cfg.detail), ['uPlate', 'uLake', 'uName', 'uDet', ...L.map((_, i) => `uL${i}`), ...L.flatMap((l, i) => l.ground ? [`uG${i}`] : []), 'uNameA', 'uNameBand', 'uNameY', 'uNameAt', 'uRes', 'uCov', 'uDpr', 'uImgAspect', 'uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP', 'uZoom', 'uMag', 'uFocusE', 'uPlateE', 'uPlanes', 'uFocus', 'uPar', 'uTime', 'uDetRect', 'uDetW', 'uDetScale', 'uBezel', 'uDof', 'uMoon', 'uHorizon', 'uHole'])
     this.P = this.program(postFrag(cfg.lite ? 8 : 16), ['uScene', 'uRes', 'uDpr', 'uFpx', 'uDof', 'uTime', 'uFade', 'uHinv', 'uHole'])
     const vbo = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
@@ -210,7 +212,7 @@ export class DiveEngine {
       x.font = `${weight} ${em}px ${family}`; x.letterSpacing = `${-0.03 * em}px`; x.textAlign = 'center'; x.fillStyle = m.color
       x.fillText(w.text, w.x * c.width, w.baseline * H)
     }
-    this.upload(UNIT.name, c, this.gl.RGBA); this.wake()
+    this.upload(UNIT.name, c, this.gl.RGBA); this.dirty = true; this.seen = [0, 1]; this.wake()
   }
   private async renderName(n: NonNullable<DiveConfig['nameTexture']>) {
     const crop = this.nameCrop = this.nameCropNow()
@@ -299,6 +301,7 @@ export class DiveEngine {
     // Setting canvas.width ALWAYS clears the drawing buffer — even to the same value — so a resize must repaint here and
     // now, not on the next frame: a scene that is not animating (a nested one parked on another's glass) has no next frame,
     // and would sit black until something else woke it.
+    this.dirty = true; this.seen = [0, 1]
     if (this.texReady) this.frame(performance.now())
     this.wake()
   }
@@ -345,6 +348,13 @@ export class DiveEngine {
     if (!glide || this.reduced) { this.pan = v; this.panV = 0; this.panTo = null }
     else { if (this.panTo == null) this.panAt = performance.now(); this.panTo = v; this.panV = v0 }
     this.relayoutName(); this.wake()
+  }
+  // A scene nested on another's glass, moved by the zoom around it: how far its names have come up (0..1), where its crop
+  // is, and which part of its width can be seen (0..1). It draws that part only, or, for the names alone, their strip of sky.
+  approach(rise: number, pan: number, seen: [number, number]) {
+    if (rise === this.rise && pan === this.pan) return
+    if (pan !== this.pan) { this.pan = pan; this.panV = 0; this.panTo = null; this.dirty = true }
+    this.rise = rise; this.seen = seen; this.wake()
   }
   onFrame(cb: (f: FrameInfo) => void) { this.cbs.add(cb); return () => { this.cbs.delete(cb) } }
   getOverlayMatrix(id: string) { return this.targets.find(t => t.id === id)?.matrix ?? '' }
@@ -428,7 +438,9 @@ export class DiveEngine {
     const fade = smooth(0.93, 1.0, p)
     const nameA = 1 - smooth(0.45, 0.8, p)
     const z = (i: number) => Math.pow(zoom, this.exp[i])
-    const time = this.reduced ? 0 : now / 1000
+    if (this.active) this.clock += Math.min(now - this.clockAt, 100) / 1000   // a nested scene's own weather stands still
+    this.clockAt = now
+    const time = this.reduced ? 0 : this.clock
 
     const st = this.focus.straighten ?? cfg.straighten, s = smooth(st.start, st.end, p)
     const quad = this.projectTarget(this.focus, zoom, parUV)
@@ -456,8 +468,14 @@ export class DiveEngine {
       gl.uniform2fv(S.uHole, this.hole(quad, HOLE.px)); gl.uniform2f(S.uFocus, F[0], F[1]); gl.uniform2f(S.uPar, parUV[0], parUV[1])
       gl.uniform1f(S.uTime, time)
       gl.uniform1f(S.uDof, dof)
-      gl.uniform1f(S.uDetW, this.det ? smooth(0.35, 0.6, p) : 0); gl.uniform1f(S.uNameA, nameA)
-      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      gl.uniform1f(S.uDetW, this.det ? smooth(0.35, 0.6, p) : 0); gl.uniform1f(S.uNameA, nameA); gl.uniform1f(S.uNameY, (1 - this.rise) * RISE)
+      if (!this.active && p === 0 && this.L.length && cfg.marks) {
+        // the rest of the picture is still in the buffer from the last full draw
+        const [a, b] = this.seen, x = Math.floor(a * canvas.width), top = this.dirty ? 0 : Math.min(...cfg.marks.words.map(w => w.baseline - w.cap * 1.1)), end = this.dirty ? 1 : Math.max(...cfg.marks.words.map(w => w.baseline)) + 0.05
+        const y0 = this.dirty ? 0 : Math.floor(canvas.height - (cov.oy + end * cov.dh) * this.dpr), y1 = this.dirty ? canvas.height : Math.ceil(canvas.height - (cov.oy + top * cov.dh) * this.dpr)
+        gl.enable(gl.SCISSOR_TEST); gl.scissor(x, y0, Math.ceil(b * canvas.width) - x, y1 - y0)
+      }
+      gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.SCISSOR_TEST); this.dirty = this.active
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
       // The mip chain (a full rebuild over ~7 M px) exists only for the defocus gather, so it is built only while there IS
       // defocus — and the sampler's filter must follow, or a mip-filtered texture with no mips is INCOMPLETE and samples black.
@@ -469,7 +487,7 @@ export class DiveEngine {
       gl.useProgram(P.prog!)
       gl.viewport(0, 0, canvas.width, canvas.height)
       gl.uniform2f(P.uRes, vw, vh); gl.uniform1f(P.uDpr, this.dpr); gl.uniform2f(P.uFpx, fpx[0], fpx[1])
-      gl.uniform1f(P.uDof, dof); gl.uniform1f(P.uTime, now / 1000); gl.uniform1f(P.uFade, fade)
+      gl.uniform1f(P.uDof, dof); gl.uniform1f(P.uTime, this.active ? now / 1000 : 0); gl.uniform1f(P.uFade, fade)
       gl.uniformMatrix3fv(P.uHinv, true, Hinv); gl.uniform2fv(P.uHole, this.hole(T, 3))
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     }
