@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { MOBILE } from '../mobile'
+import { quietFor } from '../quiet'
 import { Embed } from './Embed'
 import type { Feed } from './shared'
 
@@ -9,42 +11,45 @@ interface DemoHooks {
   pause(paused: boolean): void
 }
 
-const START = 800 // ms: enough to build its shaders, before the desert is open
-const SPILL = 4000 // ms: the fluid pours its first colours, and then the picture behind the pane can stand still
+const SPILL = MOBILE ? 800 : 4000 // ms: the fluid pours its first colours, and then it can stand still. A phone's pane hides it.
+const STILL = 600 // ms without a movement, before it pours
+const TICK = 100 // ms
 const REVEAL = 0.9 // the progress at which the cover's words are gone
 
 interface Props {
   onFrame: Feed
   mount: boolean
-  awake: boolean // the desert is open, so the fluid shows on the small screen
   on: boolean // this is the dive's target
 }
 
 // The Engram demo. It starts with only its fluid, behind the pane. Its controls come in at the end of its own dive, and leave
 // on the way back.
-export function DemoWorld({ onFrame, mount, awake, on }: Props) {
+export function DemoWorld({ onFrame, mount, on }: Props) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [loaded, setLoaded] = useState(false)
-  const spilled = useRef(false)
+  const poured = useRef(0) // ms
   const hooks = useCallback(
     () => (frame.current?.contentWindow as (Window & { __demo?: DemoHooks }) | null | undefined)?.__demo,
     [],
   )
 
+  // The fluid takes as much of the GPU as the whole desert, so behind the pane it pours only while nothing moves. Most
+  // visitors never see it: it is done before they leave the first picture.
   useEffect(() => {
     if (!loaded) return
-    if (on || (awake && !spilled.current)) hooks()?.pause(false)
     if (on) {
-      spilled.current = true
-      return
+      poured.current = SPILL
+      return hooks()?.pause(false)
     }
-    const wait = spilled.current ? 0 : awake ? SPILL : START
-    const timer = setTimeout(() => {
-      if (awake) spilled.current = true
-      hooks()?.pause(true)
-    }, wait)
-    return () => clearTimeout(timer)
-  }, [hooks, loaded, awake, on])
+    hooks()?.pause(true)
+    const timer = setInterval(() => {
+      const pours = poured.current < SPILL && quietFor() > STILL
+      hooks()?.pause(!pours)
+      if (pours) poured.current += TICK
+      else if (poured.current >= SPILL) clearInterval(timer)
+    }, TICK)
+    return () => clearInterval(timer)
+  }, [hooks, loaded, on])
 
   const revealed = useRef(false)
   useEffect(

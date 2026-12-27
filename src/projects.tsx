@@ -82,7 +82,7 @@ export const PROJECTS: Project[] = [
         early: true,
         tag: 'An agent that remembers a whole life.',
         text: 'Ten fictional people, 14 recorded runs. Watch the agent search a year of memory and build a dashboard from what it finds.',
-        world: w => <DemoWorld onFrame={w.onFrame} mount={w.calm > 0} awake={w.awake} on={w.diving} />,
+        world: w => <DemoWorld onFrame={w.onFrame} mount={w.calm > 0} on={w.diving} />,
       },
     ],
   },

@@ -13,6 +13,5 @@ export interface WorldProps {
   onFrame: Feed
   arrived: boolean
   calm: number // how many quiet moments the desert has had: the heavy pages load one by one, in those
-  awake: boolean // the desert is open, and its pages may move
   diving: boolean // on the way into this very one
 }

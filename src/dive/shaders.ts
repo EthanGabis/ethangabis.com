@@ -65,7 +65,8 @@ vec4 live(vec4 w, vec2 at, vec2 d) {
 export function sceneFrag(L: DiveLayer[], lake: boolean, det: boolean, marks?: DiveConfig['marks']) {
   const M = L.length
   const liveWord = marks?.words.findIndex(word => word.live) ?? -1
-  const layer = (l: DiveLayer, i: number) =>
+  // each plane's texel. It is read here and not in a branch, which has no derivatives; with textureGrad it takes longer.
+  const position = (l: DiveLayer, i: number) =>
     [
       `float z${i} = uZ[${i}]; vec2 f${i} = lay(rel, z${i}, uAmp[${i}], uPanL[${i}]);`, // f: frame coords (the effects' space), uv: the plane's texels
       `float e${i} = ${flt(l.exponent)};`,
@@ -74,16 +75,26 @@ export function sceneFrag(L: DiveLayer[], lake: boolean, det: boolean, marks?: D
         : '',
       `vec2 uv${i} = pre(f${i}, uPre[${i}]);`,
       lake && l.kind === 'mid' ? `float sp${i}; uv${i} = lakeWarp(uv${i}, sp${i});` : '',
-      `vec4 l${i} = ${l.stamps ? `stamps${i}(uv${i}, 1.0 / (size * z${i} * uPre[${i}] * uDpr))` : `texture(uL${i}, uv${i})`}; float r${i} = max(uMag * z${i}, defocus(e${i}));`,
+      l.stamps ? '' : `vec4 l${i} = texture(uL${i}, uv${i});`,
+      det && l.kind === 'fg'
+        ? `vec2 duv = (uv${i} - uDetRect.xy) / (uDetRect.zw - uDetRect.xy); vec4 fd = texture(uDet, duv);`
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n  ')
+  const layer = (l: DiveLayer, i: number) =>
+    [
+      `NAME(${i + 1})`,
+      `if (left > SEEN) {`,
+      `${l.stamps ? `vec4 l${i} = stamps${i}(uv${i}, 1.0 / (size * z${i} * uPre[${i}] * uDpr)); ` : ''}float r${i} = max(uMag * z${i}, defocus(e${i}));`,
       l.stars ? `l${i}.rgb = stars(uL${i}, uv${i}, l${i}.rgb, f${i}, z${i} * size.y);` : '',
       det && l.kind === 'fg'
-        ? `{ vec2 duv = (uv${i} - uDetRect.xy) / (uDetRect.zw - uDetRect.xy); vec4 fd = texture(uDet, duv);
-      float inD = uDetW * float(all(greaterThanEqual(duv, vec2(0.0))) && all(lessThanEqual(duv, vec2(1.0)))); l${i} = mix(l${i}, fd, inD);
+        ? `{ float inD = uDetW * float(all(greaterThanEqual(duv, vec2(0.0))) && all(lessThanEqual(duv, vec2(1.0)))); l${i} = mix(l${i}, fd, inD);
       vec2 db = max(max(uBezel.xy - uv${i}, uv${i} - uBezel.zw), 0.0); float bezel = 1.0 - smoothstep(0.0, 0.01, length(db * vec2(uImgAspect, 1.0)));
       r${i} = mix(r${i}, mix(r${i} / uDetScale, 0.0, bezel), inD); }`
         : '',
-      `${l.stamps ? '' : `l${i} *= uPlanes; `}c = c * (1.0 - l${i}.a) + l${i}.rgb${lake && l.kind === 'mid' ? ` + sp${i} * l${i}.a` : ''}; r = mix(r, r${i}, l${i}.a);`,
-      `NAME(${i + 1})`,
+      `${l.stamps ? '' : `l${i} *= uPlanes; `}under(l${i}${lake && l.kind === 'mid' ? ` + vec4(vec3(sp${i} * l${i}.a), 0.0)` : ''}, r${i});`,
+      `}`,
     ]
       .filter(Boolean)
       .join('\n  ')
@@ -97,6 +108,7 @@ uniform float uZ[${M}], uPre[${M}], uAmp[${M}], uPanL[${M}], uZp, uAmpP, uPanP, 
 uniform vec2  uFocus, uPar; uniform float uTime;
 uniform vec4  uDetRect; uniform float uDetW, uDetScale; uniform vec4 uBezel; uniform float uDof;
 uniform vec3  uMoon; uniform float uHorizon;
+uniform float uGrain;   // below 0: the picture goes on to the second pass. Else the time of the grain, and this is the final picture
 ${HOLE}
 out vec4 fragColor;
 
@@ -150,10 +162,12 @@ vec3 stars(sampler2D tex, vec2 tuv, vec3 col, vec2 uv, float planePx) {
   vec2 q = uv * vec2(uImgAspect, 1.0) * 160.0, i = floor(q), f = fract(q); float cellPx = planePx / 160.0;
   float acc = 0.0, xr = 0.0, blm = 0.0, hl = min(${flt(SPARKLE.crossLen / 2)}, cellPx) / cellPx;   // arm half-length, cell units, capped at the loop's reach
   for (int k = 0; k < 9; k++) {   // the 3×3 cells around this pixel — a dot never reaches a cell away, a cross arm reaches exactly one
-    vec2 cc = i + vec2(k % 3, k / 3) - 1.0; float hh = hash(cc); if (hh > 0.1) continue;
-    vec2 d = f - (vec2(k % 3, k / 3) - 1.0) - vec2(hash(cc + 7.1), hash(cc + 3.3)); float h2 = hash(cc + 9.7);
-    float rad = (0.6 + 1.0 * h2 * h2) / cellPx, tw = 0.55 + 0.45 * sin(uTime * (0.7 + 2.5 * hh) + 40.0 * h2);
-    float sp2 = sparkle(hash(cc + 4.2)), g = 1.0 + ${flt(SPARKLE.gain - 1)} * sp2 * (0.7 + 0.6 * h2);
+    vec2 to = vec2(k % 3, k / 3) - 1.0, cc = i + to; float hh = hash(cc); if (hh > 0.1) continue;
+    float sp2 = sparkle(hash(cc + 4.2)); vec2 away = max(abs(to + 0.5 - f) - 0.5, 0.0) * cellPx;   // the way to the nearest point of that cell
+    if (sp2 <= 0.0 && dot(away, away) > 16.0) continue;   // the largest dot has no light there
+    vec2 d = f - to - vec2(hash(cc + 7.1), hash(cc + 3.3)); if (sp2 <= 0.0 && dot(d, d) * cellPx * cellPx > 16.0) continue;
+    float h2 = hash(cc + 9.7), rad = (0.6 + 1.0 * h2 * h2) / cellPx, tw = 0.55 + 0.45 * sin(uTime * (0.7 + 2.5 * hh) + 40.0 * h2);
+    float g = 1.0 + ${flt(SPARKLE.gain - 1)} * sp2 * (0.7 + 0.6 * h2);
     acc += (0.25 + 0.5 * h2) * tw * g * exp(-dot(d, d) / (rad * rad));
     if (sp2 > 0.0) {   // the 4-point diffraction cross: two thin additive bars through the star, brightness with the bloom
       vec2 a = abs(d), w = a * cellPx * a * cellPx / 0.36;   // bars ~1.2 px wide at dpr 1
@@ -165,39 +179,48 @@ vec3 stars(sampler2D tex, vec2 tuv, vec3 col, vec2 uv, float planePx) {
 }
 ${L.map((l, i) => (l.stamps ? stampsFn(l, i) : '')).join('')}
 ${liveWord < 0 ? '' : LIVE}
-#define NAME(i) if (uNameAt == i) { c = c * (1.0 - nm.a) + nm.rgb; r = mix(r, max(uMag * uZ[0], rN), nm.a); }
-
-void main() {
-  vec2 px = vec2(gl_FragCoord.x, uRes.y * uDpr - gl_FragCoord.y) / uDpr;
-  if (hidden(px)) { fragColor = vec4(0.0); return; }
-  vec2 size = uCov.zw;
-  vec2 rel = (px - uCov.xy) / size - uFocus;
-
-  float rN = defocus(${flt(L[0].exponent)});   // the name rides the back plane
-  vec2 uvP = lay(rel, uZp, uAmpP, uPanP);
-  vec2 uvN = lay(rel, uZ[0], uAmp[0], ${marks ? 'uNamePan' : 'uPanL[0]'});
+// Front to back: what is behind an opaque plane is never read. left: how much of the pixel is still open.
+#define SEEN 0.002
+vec3 c = vec3(0.0); float r = 0.0, left = 1.0;
+void under(vec4 q, float radius) { c += q.rgb * left; r += radius * q.a * left; left *= 1.0 - q.a; }
+vec4 nameInk(vec2 uvN, vec2 size, vec2 dx, vec2 dy) {
   ${
     marks
       ? `vec2 g = vec2((uvN.x - uNameGrid.x) / uNameGrid.y, (uvN.y - uNameY - uNameRow.x) * uNameRow.y), sheet = uNameGrid.zw; float cell = floor(g.x);
   vec2 gd = 1.0 / (size * uZ[0] * uDpr) * vec2(1.0 / uNameGrid.y, uNameRow.y) / sheet;
   vec4 nm = vec4(0.0);
-  if (uNameA > 0.0 && g.y > -0.1 && g.y < 1.9) {
+  if (g.y > -0.1 && g.y < 1.9) {
     #define WORD(c, v) textureGrad(uName, (vec2(mod(c, sheet.x), floor((c) / sheet.x)) + (v)) / sheet, vec2(gd.x, 0.0), vec2(0.0, gd.y))
     for (int k = max(int(cell) - 1, 0); k <= min(int(cell) + 1, ${marks.stops - 1}); k++) {   // a name can stand a little into the next cell
       vec2 q = vec2(g.x - float(k), g.y) - uNames[k].yz;
       if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) { vec4 w = WORD(uNames[k].x, q);${liveWord < 0 ? '' : ` if (int(uNames[k].x) == ${liveWord}) w = live(w, q * uGlyphGrid, gd * sheet * uGlyphGrid);`} nm = w + nm * (1.0 - w.a); }
     }
     nm *= uNameA;
-  }`
-      : `vec2 nuv = (uvN - vec2(0.0, uNameY)) * vec2(1.0, 1.0 / uNameBand); vec2 ndx = dFdx(nuv), ndy = dFdy(nuv);
-  vec4 nm = (uNameA > 0.0 && nuv.y > 0.0 && nuv.y < 1.0) ? textureGrad(uName, nuv, ndx, ndy) * uNameA : vec4(0.0);`
   }
+  return nm;`
+      : `vec2 nuv = (uvN - vec2(0.0, uNameY)) * vec2(1.0, 1.0 / uNameBand); vec2 k = vec2(1.0, 1.0 / uNameBand);
+  return nuv.y > 0.0 && nuv.y < 1.0 ? textureGrad(uName, nuv, dx * k, dy * k) * uNameA : vec4(0.0);`
+  }
+}
+#define NAME(i) if (uNameAt == i && uNameA > 0.0 && left > SEEN) under(nameInk(uvN, size, dxN, dyN), max(uMag * uZ[0], rN));
 
-  float r = max(uMagP, defocus(uPlateE));
-  vec3 c = texture(uPlate, uvP).rgb;
+void main() {
+  vec2 px = vec2(gl_FragCoord.x, uRes.y * uDpr - gl_FragCoord.y) / uDpr;
+  if (hidden(px)) { fragColor = vec4(0.0, 0.0, 0.0, uGrain < 0.0 ? 0.0 : 1.0); return; }
+  vec2 size = uCov.zw;
+  vec2 rel = (px - uCov.xy) / size - uFocus;
+
+  float rN = defocus(${flt(L[0].exponent)});   // the name rides the back plane
+  vec2 uvP = lay(rel, uZp, uAmpP, uPanP);
+  vec3 plate = texture(uPlate, uvP).rgb;
+  vec2 uvN = lay(rel, uZ[0], uAmp[0], ${marks ? 'uNamePan' : 'uPanL[0]'});
+  vec2 dxN = dFdx(uvN), dyN = dFdy(uvN);
+  ${L.map(position).join('\n  ')}
+  ${L.map(layer).reverse().join('\n  ')}
   NAME(0)
-  ${L.map(layer).join('\n  ')}
-  fragColor = vec4(c, r / ${R_MAX}.0);
+  if (left > SEEN) under(vec4(plate, 1.0), max(uMagP, defocus(uPlateE)));
+  if (uGrain < 0.0) fragColor = vec4(c, r / ${R_MAX}.0);
+  else fragColor = vec4(c + (hash(px + fract(uGrain * 0.37) * vec2(173.0, 911.0)) - 0.5) * 0.04, 1.0);
 }`
 }
 
@@ -238,7 +261,7 @@ void main() {
   float r = c0.a * ${R_MAX}.0;
   float lod = clamp(log2(max(r * uDpr * 0.25, 1.0)), 0.0, 3.0);   // mip matched to the tap spacing — same disc, far fewer cache misses
   vec3 col = c0.rgb;
-  if (uDof > 0.002) {          // at rest nothing is defocused: skip the whole gather (it was ${taps} fetches per pixel for r = 0)
+  if (uDof > 0.002 && r > 0.3) {   // a sharp point would only gather itself, ${taps} times
     float ang = hash(px) * 6.2832; mat2 rot = mat2(cos(ang), sin(ang), -sin(ang), cos(ang));
     vec3 acc = vec3(0.0); float wsum = 0.0;
     for (int i = 0; i < ${taps}; i++) {
@@ -263,7 +286,7 @@ export const sceneUniforms = (layers: DiveLayer[]) => [
   ...['uNameA', 'uNameBand', 'uNameY', 'uNameAt', 'uNamePan', 'uNameGrid', 'uNameRow', 'uNames'],
   ...['uRes', 'uCov', 'uDpr', 'uImgAspect', 'uTime', 'uDof', 'uHole'],
   ...['uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP'],
-  ...['uZoom', 'uMag', 'uFocus', 'uFocusE', 'uPlateE', 'uPlanes', 'uPar'],
+  ...['uZoom', 'uMag', 'uFocus', 'uFocusE', 'uPlateE', 'uPlanes', 'uPar', 'uGrain'],
   ...layers.map((_, i) => `uL${i}`),
   ...layers.flatMap((layer, i) => (layer.ground ? [`uG${i}`] : [])),
 ]

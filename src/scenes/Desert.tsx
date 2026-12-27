@@ -4,7 +4,6 @@ import { DiveScene } from '../dive/DiveScene'
 import { place } from '../dive/hit'
 import { bounds, centroid, clamp, smooth, warp } from '../dive/math'
 import type { Dive } from '../dive/useDive'
-import { MOBILE } from '../mobile'
 import { Pill } from '../Pill'
 import { defaultWorld, PROJECTS } from '../projects'
 import { REDUCED } from '../reduced'
@@ -236,7 +235,6 @@ export function Desert({ dive, around, active, lit, mobile, onState }: Props) {
                 onFrame: parts[id].feed.on,
                 arrived: arrived && chosen,
                 calm,
-                awake: active && !MOBILE,
                 diving: active && chosen && dive.p > 0.1,
               })}
             </Screen>

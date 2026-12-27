@@ -814,13 +814,17 @@ export class DiveEngine {
       gl.clear(gl.COLOR_BUFFER_BIT)
       return
     }
-    this.drawScene(view)
+    // Nothing is straightened, blurred or dark yet, so the second pass would only add the grain. The first one can do that too,
+    // and a whole picture less goes through the memory. A nested scene needs its scene texture: it draws only parts of it again.
+    const direct = this.active && !view.straight && view.blur <= 0.002 && !fade
+    this.drawScene(view, direct)
+    if (direct) return
     this.setSceneFilter(view.blur > 0.002)
     this.drawPost(view, fade)
   }
 
   // the first pass: the planes, into the scene texture
-  private drawScene({ p, zoom, quad, blur }: View) {
+  private drawScene({ p, zoom, quad, blur }: View, direct = false) {
     const { gl, canvas, config, cover, focus, sceneUniforms: u } = this
     // the planes take over from the plate only at rest, where the two are the same picture
     if (this.planesUp && (p < 0.01 || p > 0.99)) this.planesShown = true
@@ -830,7 +834,7 @@ export class DiveEngine {
     const magnification = ((config.dofMagnification * cover.dw) / this.plateWidth) * smooth(0.15, 0.3, p)
 
     gl.useProgram(this.sceneProgram)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, direct ? null : this.framebuffer)
     gl.viewport(0, 0, canvas.width, canvas.height)
     gl.uniform2f(u.uRes, this.vw, this.vh)
     gl.uniform4f(u.uCov, cover.ox, cover.oy, cover.dw, cover.dh)
@@ -847,7 +851,8 @@ export class DiveEngine {
     gl.uniform1f(u.uZoom, zoom)
     gl.uniform1f(u.uMag, magnification)
     gl.uniform1f(u.uFocusE, this.exponents[focus.layer])
-    gl.uniform2fv(u.uHole, this.hole(quad, HOLE.px))
+    gl.uniform2fv(u.uHole, this.hole(quad, direct ? 3 : HOLE.px))
+    gl.uniform1f(u.uGrain, direct ? this.clock : -1)
     gl.uniform2f(u.uFocus, ...centroid(focus.quad))
     gl.uniform2f(u.uPar, this.parallax[0], this.parallax[1])
     gl.uniform1f(u.uTime, this.reduced ? 0 : this.clock)
@@ -859,7 +864,7 @@ export class DiveEngine {
     this.limitToChange(p, zooms[0])
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     gl.disable(gl.SCISSOR_TEST)
-    this.dirty = false
+    this.dirty = direct // the scene texture does not have this picture
   }
 
   // for each name: its word on the sheet, and how far it is from its place, in cells and in strips
