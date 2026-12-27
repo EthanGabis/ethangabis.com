@@ -2,6 +2,7 @@
 // level's sink is bound to at a time (the App re-binds on level changes). Under the hand p follows one to one, with no
 // smoothing. When the hand lets go, p glides on to the next stop at the speed it had. One gesture is one step: it never
 // passes a stop, and the momentum a trackpad still sends is ignored. Pushing past either end calls the edge hook.
+import { springStep } from './dive/math'
 import { REDUCED } from './reduced'
 
 export type Level = 'meadow' | 'desert'
@@ -33,30 +34,37 @@ const landing = (left: number) => {
   const t = clamp(1 - left / MOTION.land[0])
   return MOTION.spring + MOTION.land[1] * t * t * (3 - 2 * t)
 }
-const inOutQuint = (t: number) => (t < 0.5 ? 16 * t ** 5 : 1 - (-2 * t + 2) ** 5 / 2)
 
 type Dir = -1 | 1
-type Tween = { from: number; to: number; t0: number; ms: number }
-let p = 0,
-  vel = 0 // progress, and progress per second
-let level: Level | null = null,
-  locked = false,
-  stops = [0, 1]
-let sink: ((p: number) => void) | null = null,
-  edge: ((dir: Dir) => void) | null = null
-let tw: Tween | null = null,
-  goal: number | null = null // what moves p when the hand does not: a click's tween, or the glide
-let pending = 0,
-  dir: Dir = 1,
-  lastIn = -1e9,
-  holding = false // px since the last frame; a finger on the glass
-let fast = false // the glide is asked to hurry
-let spent = false,
-  spentAt = 0 // this gesture has done its step: the rest of it (a trackpad's own momentum) is ignored
+let p = 0 // progress
+let vel = 0 // progress per second
+let goal: number | null = null // the stop that p glides to, when no hand moves it
+
+// the level that has the scroll
+let level: Level | null = null
+let locked = false
+let stops = [0, 1]
+let sink: ((p: number) => void) | null = null
+let edge: ((dir: Dir) => void) | null = null
+
+// the hand
+let pending = 0 // px since the last frame
+let dir: Dir = 1
+let lastIn = -1e9
+let holding = false // a finger is on the glass
+let touching = false // the last hand was a finger
+let mouse = false // the last wheel was a mouse's
 let thrown: Dir | 0 = 0 // the finger left with a flick, this way
-let ahead = 0,
-  catching = false // px a finger moved before there was a scene; p is on its way to that finger
-let early = 0 // asked for before there was a scene to move: done as soon as there is one
+let spent = false // this gesture has done its step: the rest of it (a trackpad's own momentum) is ignored
+let spentAt = 0
+let hurried = false // the glide is asked to hurry
+
+// what happens before a level can take it is kept until one can
+let ahead = 0 // px that a finger moved before there was a scene
+let catching = false // p is on its way to that finger
+let early = 0 // progress asked for before there was a scene
+let carry: Dir | 0 = 0 // a mouse notch at the end of a level, for the next one
+let carryAt = 0
 let last = performance.now()
 
 const next = (from: number, d: Dir) =>
@@ -87,28 +95,19 @@ function step(now: number) {
   const dt = clamp((now - last) / 1000, 0.001, MOTION.dtMax),
     was = p
   last = now
-  if (tw) {
-    const t = Math.min((now - tw.t0) / tw.ms, 1)
-    p = clamp(tw.from + (tw.to - tw.from) * inOutQuint(t))
-    vel = (p - was) / dt
-    if (t >= 1) {
-      tw = null
-      vel = 0
-    }
-  } else if (goal != null) {
+  if (goal != null) {
     // the exact solution of the spring for this frame, so the frame rate hardly changes it
     const x = p - goal,
-      k = fast ? MOTION.hurry : landing(Math.abs(x)),
-      c = vel + k * x,
-      e = Math.exp(-k * dt)
-    p = clamp(goal + (x + c * dt) * e)
-    vel = (vel - k * c * dt) * e
+      stiffness = hurried ? MOTION.hurry : landing(Math.abs(x))
+    const [left, speed] = springStep(x, vel, stiffness, dt)
+    p = clamp(goal + left)
+    vel = speed
     if (Math.abs(p - goal) < 8e-4 || x > 0 !== p > goal) {
       p = goal
       goal = null
       vel = 0
-      if (mouse && now - lastIn < MOTION.notchGap) spend()
-    } // a wheel that still turns stops here too
+      if (mouse && now - lastIn < MOTION.notchGap) spend() // a wheel that still turns stops here too
+    }
   } else if (pending) {
     // the hand: one to one, up to the next stop
     // a finger holds the picture, so nothing limits it; a trackpad's violent flick waits its turn instead of a jump
@@ -119,10 +118,10 @@ function step(now: number) {
     if (catching) catching = Math.abs(pending) > 4
     else if (Math.abs(pending) < 0.01) pending = 0
     if (stop == null) {
+      // already at the end: the level around or inside this one takes over
       pending = 0
       edge?.(dir)
-    } // already at the end: the level around or inside this one takes over
-    else {
+    } else {
       p = dir > 0 ? Math.min(p + d, stop) : Math.max(p + d, stop)
       if (holding || !touching) vel = clamp(vel * 0.6 + ((p - was) / dt) * 0.4, -MOTION.vmax, MOTION.vmax)
       if (p === stop) {
@@ -131,7 +130,7 @@ function step(now: number) {
       }
     }
   } else if (!holding && now - lastIn > MOTION.quiet) settle()
-  if (goal == null) fast = false
+  if (goal == null) hurried = false
   if (p !== was) sink?.(p)
 }
 requestAnimationFrame(step)
@@ -144,25 +143,25 @@ export const scroll = {
     return level
   },
   // Re-binding the same level keeps its position and its motion.
-  bind(l: Level, at: number, onP: (p: number) => void, onEdge: (dir: Dir) => void, at_stops = [0, 1]) {
+  bind(l: Level, at: number, onP: (p: number) => void, onEdge: (dir: Dir) => void, stopsAt = [0, 1]) {
     if (level !== l) {
       p = at
-      tw = null
       goal = null
       vel = 0
       pending = 0
     }
     level = l
-    stops = at_stops
+    stops = stopsAt
     sink = onP
     edge = onEdge
     onP(p)
     if (holding && ahead > 0) {
+      // the finger is still down: the picture comes to it
       pending = ahead
       dir = 1
       catching = true
       early = 0
-    } // the finger is still down: the picture comes to it
+    }
     ahead = 0
     if (early) {
       const to = early
@@ -175,62 +174,51 @@ export const scroll = {
       if (next(p, d) != null) notch(d)
     }
   },
+  // on an open project the page has the wheel
   lock(on: boolean) {
     locked = on
     if (on) {
-      tw = null
       goal = null
       vel = pending = 0
     }
-  }, // inside a site the iframe owns the wheel
+  },
   // the last part of a movement, quickly: someone already reaches for what is there
   hurry() {
-    const to = tw?.to ?? goal
-    if (to == null || Math.abs(to - p) > 0.25) return
-    tw = null
-    goal = to
-    fast = true
+    if (goal != null && Math.abs(goal - p) <= 0.25) hurried = true
   },
-  // A click's dive: the same glide as a swipe's. Input the other way takes over at once. With `ms`, a timed one (the measuring scripts).
-  tween(v: number, ms?: number) {
-    const to = clamp(v),
-      d = Math.abs(to - p)
+  // A click's dive: the same glide as a swipe's. Input the other way takes over at once.
+  tween(v: number) {
+    const to = clamp(v)
     if (!sink) {
       early = to
       return
     }
-    if ((tw?.to ?? goal) === to) return this.hurry() // already on the way: a second tap must not start it again
-    const v0 = Math.sign(vel) === Math.sign(to - p) ? Math.abs(vel) : 0
+    if (goal === to) return this.hurry() // already on the way: a second tap must not start it again
     pending = 0
-    vel = 0
-    goal = null
-    tw = null
     if (REDUCED) {
+      goal = null
+      vel = 0
       p = to
-      sink?.(p)
+      sink(p)
       return
     }
-    if (ms) {
-      tw = { from: p, to, t0: performance.now(), ms }
-      return
-    }
+    const way = Math.sign(to - p),
+      speed = Math.sign(vel) === way ? Math.abs(vel) : 0
     goal = to
-    vel = Math.sign(to - p) * Math.max(v0, MOTION.kick * Math.min(1, d * 2))
+    vel = way * Math.max(speed, MOTION.kick * Math.min(1, Math.abs(to - p) * 2))
   },
 }
 
 // the hand moved by px. While p already travels that way the hand has nothing to add; the other way, it takes over.
 function drag(px: number) {
   if (locked || !sink || !px) return
-  const d: Dir = px > 0 ? 1 : -1,
-    to = tw?.to ?? goal
-  if (to != null) {
-    if (Math.sign(to - p) === d) {
-      if (Math.abs(to - p) > MOTION.near) return spend()
-      p = to
+  const d: Dir = px > 0 ? 1 : -1
+  if (goal != null) {
+    if (Math.sign(goal - p) === d) {
+      if (Math.abs(goal - p) > MOTION.near) return spend()
+      p = goal
       sink(p)
     }
-    tw = null
     goal = null
     vel = 0
   }
@@ -242,17 +230,17 @@ function drag(px: number) {
 // A mouse notch is coarse and sparse; a trackpad sends many small deltas at 60 Hz or more, and goes on by itself after the
 // fingers leave. That momentum only ever shrinks: once it does, the gesture is over and the glide takes its speed.
 const unit = (e: WheelEvent) => (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1)
-let mouse = false,
-  dyPrev = 0,
-  peak = 0,
-  falls = 0,
-  floor = 0 // floor: the smallest delta since the momentum began
+let dyPrev = 0
+let peak = 0
+let falls = 0
+let floor = 0 // the smallest delta since the momentum began
+
 // A sideways wheel moves the row of computers: one gesture is one step, as everywhere. It goes out as the finger's `slide` does.
-let row = 0,
-  rowAt = -1e9,
-  sideways = false,
-  rowDone = false,
-  rowT: ReturnType<typeof setTimeout> | undefined
+let row = 0 // px
+let rowAt = -1e9
+let sideways = false
+let rowDone = false
+let rowEnd: ReturnType<typeof setTimeout> | undefined
 function rowWheel(e: WheelEvent) {
   const now = performance.now(),
     fresh = now - Math.max(rowAt, lastIn) > MOTION.gap
@@ -266,7 +254,7 @@ function rowWheel(e: WheelEvent) {
   if (rowDone || locked || level !== 'desert' || p > 0.01) return true
   if (fresh) slide('start', 0)
   row -= e.deltaX * unit(e)
-  clearTimeout(rowT)
+  clearTimeout(rowEnd)
   const end = (v: number) => {
     rowDone = true
     slide('end', row, v)
@@ -274,7 +262,7 @@ function rowWheel(e: WheelEvent) {
   if (Math.abs(row) > 90) end(Math.sign(row) * 700)
   else {
     slide('move', row)
-    rowT = setTimeout(end, 90, 0)
+    rowEnd = setTimeout(end, 90, 0)
   }
   return true
 }
@@ -312,7 +300,7 @@ addEventListener(
     if (spent || locked || !sink) return
     if (mouse) return notch(d, fresh)
     drag(px)
-    if (falls >= 2 && dy < peak * 0.9 && goal == null && !tw) {
+    if (falls >= 2 && dy < peak * 0.9 && goal == null) {
       settle()
       spend()
     }
@@ -322,21 +310,15 @@ addEventListener(
 
 // one notch is one step, at once; more of them only make it faster. At the end of a level the notch belongs to the next
 // level, which binds a moment later: `carry` keeps it until then.
-let carry: Dir | 0 = 0,
-  carryAt = 0
 function notch(d: Dir, fresh = true) {
-  const to = tw?.to ?? goal
-  if (to != null && Math.sign(to - p) === d && (!fresh || Math.abs(to - p) > MOTION.near)) {
-    tw = null
-    goal = to
-    vel = clamp(vel + d * MOTION.notch, -MOTION.vmax, MOTION.vmax)
-    return
-  }
-  if (to != null && Math.sign(to - p) === d) {
-    p = to
+  if (goal != null && Math.sign(goal - p) === d) {
+    if (!fresh || Math.abs(goal - p) > MOTION.near) {
+      vel = clamp(vel + d * MOTION.notch, -MOTION.vmax, MOTION.vmax)
+      return
+    }
+    p = goal
     sink?.(p)
   }
-  tw = null
   dir = d
   const stop = next(p, d)
   if (stop == null) {
@@ -360,15 +342,19 @@ function notch(d: Dir, fresh = true) {
 // dive, a horizontal one never touches p. It goes out as `slide` events for the desert's carousel: dx since the lock, and at
 // the end the finger's speed in px/s. A vertical finger on a moving picture catches it where it is. A tap is neither; it
 // arrives as a click.
+declare global {
+  interface WindowEventMap {
+    slide: CustomEvent<Slide>
+  }
+}
 export type Slide = { phase: 'start' | 'move' | 'end'; dx: number; v: number }
 const slide = (phase: Slide['phase'], dx: number, v = 0) =>
   dispatchEvent(new CustomEvent<Slide>('slide', { detail: { phase, dx, v } }))
-let touching = false // the last hand was a finger
-let ty = 0,
-  sx = 0,
-  sy = 0,
-  axis: 'h' | 'v' | null = null,
-  trail: [number, number][] = [] // trail: the finger's last 80 ms
+let ty = 0
+let sx = 0
+let sy = 0
+let axis: 'h' | 'v' | null = null
+let trail: [number, number][] = [] // the finger's last 80 ms
 addEventListener(
   'touchstart',
   e => {
@@ -399,10 +385,8 @@ addEventListener(
       if (axis === 'h') {
         sx += clamp(dx, -8, 8)
         trail = [[trail[0][0], sx]]
-        slide('start', 0)
-      } // a busy phone can give a whole swipe as one step: it still counts
-      else if (!locked && Math.abs((tw?.to ?? goal ?? p) - p) > MOTION.near) {
-        tw = null
+        slide('start', 0) // a busy phone can give a whole swipe as one step: it still counts
+      } else if (!locked && Math.abs((goal ?? p) - p) > MOTION.near) {
         goal = null
         vel = 0
         pending = 0
@@ -434,7 +418,7 @@ const release = (e: TouchEvent) => {
       ahead = 0
       return
     }
-    if (spent || locked || goal != null || tw) return
+    if (spent || locked || goal != null) return
     if (Math.abs(v) > MOTION.flick) thrown = v > 0 ? 1 : -1
     vel = clamp((v * 1000) / MOTION.finger, -MOTION.throw, MOTION.throw)
     return

@@ -1,83 +1,94 @@
-import type { DiveConfig } from './config'
 import { MOBILE } from '../mobile'
+import type { DiveConfig } from './config'
 
-// decode() finishes the work on a codec thread, so texImage2D does not have to decode a 4K frame on the main one.
-// Memoised by URL: the constructor kicks every fetch off before it compiles its shaders (a big one costs a second or two
-// of main thread), so the network and the codecs work through the images while the GPU driver is busy — and loadAll()
-// then simply awaits what is already in flight.
-const inflight = new Map<string, Promise<HTMLImageElement>>()
-export const load = (src: string) => {
-  const hit = inflight.get(src)
-  if (hit) return hit
-  const i = new Image()
-  i.src = src
-  // decode() is the fast path, but a background tab may never run it — so race it against onload, which always fires
-  const done = new Promise<HTMLImageElement>((res, rej) => {
-    i.onload = () => res(i)
-    i.onerror = () => rej(new Error('load ' + src))
-  })
-  const q = Promise.race([i.decode().then(() => i), done]).catch(() => done)
-  inflight.set(src, q)
-  return q
-}
-// A phone keeps little room for decoded pictures, and drops one without a word: the upload then succeeds and the texture is
-// empty. So there the files are only downloaded ahead, and each picture is decoded when its turn comes, uploaded, and freed.
-const files = new Map<string, Promise<Blob>>()
-const file = (src: string, urgent = false) => {
-  let f = files.get(src)
-  if (!f) {
-    f = fetch(src, { priority: urgent ? 'high' : 'low' }).then(r => {
-      if (!r.ok) throw new Error('load ' + src)
-      return r.blob()
-    })
-    f.catch(() => files.delete(src))
-    files.set(src, f)
-  }
-  return f
-}
+// The pictures of a scene. All of them are asked for before the shaders compile, so the network and the image decoders work
+// while the main thread is busy.
 export type Picture = HTMLImageElement | ImageBitmap | HTMLCanvasElement
-export const ahead = (src: string, urgent = false) =>
-  (MOBILE ? file(src, urgent) : load(src)).then(
-    () => {},
-    () => {},
-  )
-export const picture = async (src: string): Promise<Picture> =>
-  MOBILE
-    ? createImageBitmap(await file(src), {
-        premultiplyAlpha: 'premultiply',
-        colorSpaceConversion: 'none',
-      }).catch(() => load(src))
-    : load(src)
-// the second way in, when the first one gave an empty texture: painted on a canvas, which cannot be dropped
-export async function repaint(src: string) {
-  const i = new Image()
-  i.src = URL.createObjectURL(await file(src))
-  await new Promise((res, rej) => {
-    i.onload = res
-    i.onerror = rej
-  })
-  const c = document.createElement('canvas')
-  c.width = i.naturalWidth
-  c.height = i.naturalHeight
-  c.getContext('2d', { willReadFrequently: true })!.drawImage(i, 0, 0)
-  URL.revokeObjectURL(i.src)
-  return c
+
+export const sizeOf = (pic: Picture): [number, number] =>
+  pic instanceof HTMLImageElement ? [pic.naturalWidth, pic.naturalHeight] : [pic.width, pic.height]
+
+// kept until it is used, or fails
+function once<T>(make: (src: string) => Promise<T>) {
+  const waiting = new Map<string, Promise<T>>()
+  const get = (src: string) => {
+    let promise = waiting.get(src)
+    if (!promise) {
+      promise = make(src)
+      promise.catch(() => waiting.delete(src))
+      waiting.set(src, promise)
+    }
+    return promise
+  }
+  return { get, release: (src: string) => waiting.delete(src) }
 }
-// every image a config names, so they can be started early (here) or warmed by whoever mounts the scene
-export const configUrls = (cfg: DiveConfig): string[] => [
-  cfg.backplate ?? cfg.layers[0].url,
-  ...cfg.layers.map(l => l.url),
-  ...(cfg.lake ? [cfg.lake] : []),
-  ...(cfg.detail ? [cfg.detail.url] : []),
+
+const loadImage = async (src: string) => {
+  const image = new Image()
+  image.src = src
+  const loaded = new Promise<HTMLImageElement>((resolve, reject) => {
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error(`could not load ${src}`))
+  })
+  // decode() works off the main thread, but a background tab may never run it, and onload always fires
+  return Promise.race([image.decode().then(() => image), loaded]).catch(() => loaded)
+}
+const images = once(loadImage)
+export const load = images.get
+
+// A phone has little memory for decoded pictures and drops one without an error: its texture is then empty. So a phone only
+// downloads the files ahead, and decodes each picture when its turn comes.
+const urgent = new Set<string>()
+const files = once((src: string) =>
+  fetch(src, { priority: urgent.has(src) ? 'high' : 'low' }).then(response => {
+    if (!response.ok) throw new Error(`could not load ${src}`)
+    return response.blob()
+  }),
+)
+export async function ahead(src: string, first = false) {
+  if (first) urgent.add(src)
+  await (MOBILE ? files : images).get(src).catch(() => {}) // whoever needs it gets the error
+}
+
+export async function picture(src: string): Promise<Picture> {
+  if (!MOBILE) {
+    const image = await images.get(src)
+    images.release(src)
+    return image
+  }
+  const options = { premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' } as const
+  return createImageBitmap(await files.get(src), options).catch(() => load(src))
+}
+
+// the second way in, when the first one gave an empty texture: a canvas cannot be dropped
+export async function repaint(src: string) {
+  const url = URL.createObjectURL(await files.get(src))
+  const image = await loadImage(url)
+  const canvas = document.createElement('canvas')
+  canvas.width = image.naturalWidth
+  canvas.height = image.naturalHeight
+  canvas.getContext('2d', { willReadFrequently: true })!.drawImage(image, 0, 0)
+  URL.revokeObjectURL(url)
+  return canvas
+}
+
+// every picture that a scene names, the most urgent one first
+export const configUrls = ({ backplate, layers, lake, detail }: DiveConfig): string[] => [
+  backplate ?? layers[0].url,
+  ...layers.map(layer => layer.url),
+  ...(lake ? [lake] : []),
+  ...(detail ? [detail.url] : []),
 ]
-export function feather(img: HTMLImageElement) {
-  const c = document.createElement('canvas')
-  c.width = 480
-  c.height = 270
-  const x = c.getContext('2d')!
+
+// a mask in small, with soft edges
+export function feather(mask: HTMLImageElement) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 480
+  canvas.height = 270
+  const x = canvas.getContext('2d')!
   x.fillStyle = '#000'
   x.fillRect(0, 0, 480, 270)
   x.filter = 'blur(5px)'
-  x.drawImage(img, 0, 0, 480, 270)
-  return c
+  x.drawImage(mask, 0, 0, 480, 270)
+  return canvas
 }

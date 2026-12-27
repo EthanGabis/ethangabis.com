@@ -1,189 +1,171 @@
 import { useEffect, useRef } from 'react'
 import { smooth } from '../dive/math'
+import type { Dive } from '../dive/useDive'
 import { MOBILE } from '../mobile'
 import { REDUCED } from '../reduced'
-import type { Dive } from '../dive/useDive'
 
-// Smoke from the little house's chimney. The plume lives in the scene, not on the screen: every puff is stored in units of
-// the image's width, relative to the chimney, and drawn at chimney + offset * scale each frame — so it parallaxes, zooms and
-// straightens with the meadow for free, and needs no state of its own when the window resizes.
-// The cursor is a real disturbance: puffs near it are pushed out of the way, dragged along with the pointer's motion and
-// given a little swirl, then the plume settles back. Nothing here is interactive (pointer-events: none) — it is only weather.
+// Smoke from the chimney of the little house. A puff is stored relative to the chimney, in units of the painting's width, so
+// the plume moves, zooms and straightens with the painting. The cursor disturbs it: puffs near it are pushed away, carried
+// along and swirled, and then the plume settles again.
+const CHIMNEY = [0.8086, 0.5352] // its mouth, in fractions of the painting
+const HOUSE = 0.55 // the zoom exponent of the plane that the house stands on (MEADOW.layers)
 
-const CHIMNEY = [0.8086, 0.5352] // the chimney's mouth, measured from layer-mid.webp (fractions of the 4K frame)
-const MID_EXP = 0.55 // the plane the house sits on: its zoom exponent (see MEADOW.layers)
-
-// Everything below is in image-widths, so it is tied to the painting, not the window. For scale: the chimney's mouth is
-// ~0.003 wide and the whole house ~0.19, so a plume that rises 0.085 over its life reads as a small cottage's smoke.
-const MAX = MOBILE ? 40 : 64
+const MOST = MOBILE ? 40 : 64 // puffs
 const RATE = MOBILE ? 8 : 12 // puffs per second
-const LIFE = 5.0 // seconds
-const RISE = 0.017 // image-widths per second, upward
-const GROW = 0.0042 // radius growth per second
-const R0 = 0.0022 // radius at birth
-const DRAG = 2.6 // how fast a disturbed puff settles back (1/s)
-const REACH = 0.045 // how close the cursor must come to disturb a puff (image-widths)
-const PUSH = 0.22 // cursor shove, as an acceleration: terminal speed is PUSH/DRAG
-const SWIRL = 0.09 // the sideways curl it leaves behind
-const CARRY = 0.6 // how much of the pointer's own motion the smoke picks up
+const LIFE = 5 // s
+const RISE = 0.017 // per second
+const RADIUS = 0.0022 // at birth
+const GROWTH = 0.0042 // of the radius, per second
+const DRAG = 2.6 // 1/s: how fast a disturbed puff settles
+const REACH = 0.045 // how near the cursor must be
+const PUSH = 0.22
+const SWIRL = 0.09
+const CARRY = 0.6 // the share of the cursor's own speed that the smoke takes
+const RESOLUTION = 0.6 // it is nothing but soft gradients, so fewer pixels are enough
 
-type Puff = {
+interface Puff {
   x: number
   y: number
   vx: number
   vy: number
-  t: number
+  age: number
   life: number
   seed: number
-  r0: number
+  radius: number
+}
+interface Cursor {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  at: number
 }
 
-export function ChimneySmoke({ dive }: { dive: Dive }) {
+const newPuff = (): Puff => ({
+  x: (Math.random() - 0.5) * 0.004,
+  y: 0,
+  vx: 0,
+  vy: 0,
+  age: 0,
+  life: LIFE * (0.75 + Math.random() * 0.5),
+  seed: Math.random() * 100,
+  radius: RADIUS * (0.7 + Math.random() * 0.8),
+})
+
+function disturb(puff: Puff, cursor: Cursor, dt: number) {
+  const dx = puff.x - cursor.x,
+    dy = puff.y - cursor.y,
+    distance = Math.hypot(dx, dy)
+  if (distance >= REACH) return
+  const force = (1 - distance / REACH) ** 2 * dt,
+    nx = dx / (distance || 1e-4),
+    ny = dy / (distance || 1e-4),
+    swirl = SWIRL * (Math.sign(cursor.vx * ny - cursor.vy * nx) || 1)
+  puff.vx += (nx * PUSH - ny * swirl + cursor.vx * CARRY) * force
+  puff.vy += (ny * PUSH + nx * swirl + cursor.vy * CARRY) * force
+}
+
+function move(puff: Puff, cursor: Cursor | null, now: number, dt: number) {
+  const k = puff.age / puff.life
+  // it rises slower as it cools, and wanders more
+  const wander = Math.sin(now * 0.6 + puff.seed) * 0.006 + Math.sin(now * 1.9 + puff.seed * 2.3) * 0.003
+  puff.y -= RISE * (1 - 0.45 * k) * dt
+  puff.x += wander * (0.3 + k) * dt
+  if (cursor) disturb(puff, cursor, dt)
+  puff.x += puff.vx * dt
+  puff.y += puff.vy * dt
+  const damping = Math.exp(-DRAG * dt)
+  puff.vx *= damping
+  puff.vy *= damping
+}
+
+function draw(x: CanvasRenderingContext2D, cx: number, cy: number, radius: number, alpha: number) {
+  const { clientWidth, clientHeight } = x.canvas
+  const outside = cx < -radius || cy < -radius || cx > clientWidth + radius || cy > clientHeight + radius
+  if (alpha <= 0.004 || radius <= 0.4 || outside) return
+  const gradient = x.createRadialGradient(cx, cy, 0, cx, cy, radius)
+  gradient.addColorStop(0, `rgba(255,255,255,${alpha})`)
+  gradient.addColorStop(0.45, `rgba(250,251,255,${alpha * 0.55})`)
+  gradient.addColorStop(1, 'rgba(240,246,255,0)')
+  x.fillStyle = gradient
+  x.beginPath()
+  x.arc(cx, cy, radius, 0, 2 * Math.PI)
+  x.fill()
+}
+
+export function ChimneySmoke({ dive: { onFrame, project } }: { dive: Dive }) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const puffs = useRef<Puff[]>([])
-  const spawn = useRef(0)
-  const last = useRef(0)
-  // the pointer in local units, and its velocity — both null until the mouse has actually moved over the page
-  const ptr = useRef<{ x: number; y: number; vx: number; vy: number; at: number } | null>(null)
-  const ptrPx = useRef<[number, number] | null>(null)
+  const pointer = useRef<[number, number] | null>(null) // px
 
   useEffect(() => {
     if (REDUCED || MOBILE) return
-    const onMove = (e: PointerEvent) => {
-      ptrPx.current = [e.clientX, e.clientY]
+    const onMove = (ev: PointerEvent) => {
+      pointer.current = [ev.clientX, ev.clientY]
     }
-    const onOut = () => {
-      ptrPx.current = null
+    const onLeave = () => {
+      pointer.current = null
     }
-    addEventListener('pointermove', onMove, { passive: true })
-    addEventListener('pointerleave', onOut, { passive: true })
+    const page = document.documentElement
+    page.addEventListener('pointermove', onMove, { passive: true })
+    page.addEventListener('pointerleave', onLeave)
     return () => {
-      removeEventListener('pointermove', onMove)
-      removeEventListener('pointerleave', onOut)
+      page.removeEventListener('pointermove', onMove)
+      page.removeEventListener('pointerleave', onLeave)
     }
   }, [])
 
-  useEffect(
-    () =>
-      dive.onFrame(({ p }) => {
-        const cv = ref.current,
-          e = dive.engine.current
-        if (!cv || !e) return
-        const dpr = Math.min(devicePixelRatio || 1, 2) * 0.6 // the plume is nothing but soft gradients: a full-retina layer to clear and composite every frame buys nothing
-        const w = cv.clientWidth,
-          h = cv.clientHeight
-        if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
-          cv.width = Math.round(w * dpr)
-          cv.height = Math.round(h * dpr)
-        }
-        const g = cv.getContext('2d')!
-        g.setTransform(dpr, 0, 0, dpr, 0, 0)
-        g.clearRect(0, 0, w, h)
+  useEffect(() => {
+    if (REDUCED) return
+    const canvas = ref.current!,
+      x = canvas.getContext('2d')!
+    let puffs: Puff[] = []
+    let due = 0 // puffs, with fractions
+    let last = 0
+    let cursor: Cursor | null = null
+    return onFrame(({ p }) => {
+      const scale = Math.min(devicePixelRatio || 1, 2) * RESOLUTION
+      const width = Math.round(canvas.clientWidth * scale),
+        height = Math.round(canvas.clientHeight * scale)
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width
+        canvas.height = height
+      }
+      x.setTransform(scale, 0, 0, scale, 0, 0)
+      x.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight)
+      const visible = 1 - smooth(0.02, 0.16, p) // it goes as soon as the dive starts
+      if (visible <= 0.001) {
+        puffs = []
+        return
+      }
 
-        // the plume is only weather on the meadow: it goes as soon as the dive starts, well before the monitor owns the frame
-        const vis = 1 - smooth(0.02, 0.16, p)
-        if (vis <= 0.001) {
-          puffs.current.length = 0
-          return
-        }
+      // the chimney on the screen, and the px of one unit on its plane
+      const [cx, cy] = project(CHIMNEY[0], CHIMNEY[1], HOUSE),
+        [rx, ry] = project(CHIMNEY[0] + 0.02, CHIMNEY[1], HOUSE),
+        unit = Math.hypot(rx - cx, ry - cy) / 0.02
+      if (!unit) return
+      const now = performance.now() / 1000,
+        dt = Math.min(last ? now - last : 0.016, 0.05)
+      last = now
 
-        // the chimney on screen, and how many px one image-width unit is on the house's plane right now
-        const [cx, cy] = dive.project(CHIMNEY[0], CHIMNEY[1], MID_EXP)
-        const [ax, ay] = dive.project(CHIMNEY[0] + 0.02, CHIMNEY[1], MID_EXP)
-        const S = Math.hypot(ax - cx, ay - cy) / 0.02
-        if (!(S > 0)) return
+      if (pointer.current) {
+        const px = (pointer.current[0] - cx) / unit,
+          py = (pointer.current[1] - cy) / unit,
+          passed: number = cursor ? Math.max(now - cursor.at, 1e-3) : 1
+        const [vx, vy]: number[] = cursor ? [(px - cursor.x) / passed, (py - cursor.y) / passed] : [0, 0]
+        cursor = { x: px, y: py, vx, vy, at: now }
+      } else cursor = null
 
-        const now = performance.now() / 1000
-        const dt = Math.min(last.current ? now - last.current : 0.016, 0.05) // a tab that was hidden must not teleport the plume
-        last.current = now
-
-        // the pointer, in the plume's own units
-        if (ptrPx.current) {
-          const lx = (ptrPx.current[0] - cx) / S,
-            ly = (ptrPx.current[1] - cy) / S
-          const prev = ptr.current
-          const dtp = prev ? Math.max(now - prev.at, 1e-3) : 1
-          ptr.current = {
-            x: lx,
-            y: ly,
-            vx: prev ? (lx - prev.x) / dtp : 0,
-            vy: prev ? (ly - prev.y) / dtp : 0,
-            at: now,
-          }
-        } else ptr.current = null
-
-        spawn.current += dt * RATE
-        while (spawn.current >= 1 && puffs.current.length < MAX) {
-          spawn.current -= 1
-          puffs.current.push({
-            x: (Math.random() - 0.5) * 0.004,
-            y: 0,
-            vx: 0,
-            vy: 0,
-            t: 0,
-            life: LIFE * (0.75 + Math.random() * 0.5),
-            seed: Math.random() * 100,
-            r0: R0 * (0.7 + Math.random() * 0.8),
-          })
-        }
-        if (spawn.current > 4) spawn.current = 4
-
-        const q = ptr.current
-        for (let i = puffs.current.length - 1; i >= 0; i--) {
-          const s = puffs.current[i]
-          s.t += dt
-          if (s.t >= s.life) {
-            puffs.current.splice(i, 1)
-            continue
-          }
-          const k = s.t / s.life
-
-          // rise, slowing as it cools, with a slow lateral wander that widens as the puff ages
-          s.y -= RISE * (1 - 0.45 * k) * dt
-          s.x +=
-            (Math.sin(now * 0.6 + s.seed) * 0.006 + Math.sin(now * 1.9 + s.seed * 2.3) * 0.003) *
-            (0.3 + k) *
-            dt
-
-          if (q) {
-            // the cursor: push out of the way, drag along, and swirl a little
-            const dx = s.x - q.x,
-              dy = s.y - q.y
-            const d = Math.hypot(dx, dy)
-            if (d < REACH) {
-              const f = (1 - d / REACH) ** 2,
-                nx = dx / (d || 1e-4),
-                ny = dy / (d || 1e-4)
-              const sw = Math.sign(q.vx * ny - q.vy * nx) || 1
-              s.vx += (nx * PUSH - ny * sw * SWIRL + q.vx * CARRY) * f * dt
-              s.vy += (ny * PUSH + nx * sw * SWIRL + q.vy * CARRY) * f * dt
-            }
-          }
-          const damp = Math.exp(-DRAG * dt)
-          s.x += s.vx * dt
-          s.y += s.vy * dt
-          s.vx *= damp
-          s.vy *= damp
-
-          // draw: a soft round puff, fading in over its first breath and out over the rest
-          const r = (s.r0 + GROW * s.t) * S
-          const a = vis * 0.17 * Math.min(1, s.t / 0.4) * (1 - k) ** 1.5
-          if (a <= 0.004 || r <= 0.4) continue
-          const px = cx + s.x * S,
-            py = cy + s.y * S
-          if (px < -r || py < -r || px > w + r || py > h + r) continue
-          const grd = g.createRadialGradient(px, py, 0, px, py, r)
-          grd.addColorStop(0, `rgba(255,255,255,${a})`)
-          grd.addColorStop(0.45, `rgba(250,251,255,${a * 0.55})`)
-          grd.addColorStop(1, 'rgba(240,246,255,0)')
-          g.fillStyle = grd
-          g.beginPath()
-          g.arc(px, py, r, 0, 6.2832)
-          g.fill()
-        }
-      }),
-    [dive.onFrame],
-  ) // eslint-disable-line react-hooks/exhaustive-deps
+      due = Math.min(due + dt * RATE, 4)
+      for (; due >= 1 && puffs.length < MOST; due--) puffs.push(newPuff())
+      for (const puff of puffs) puff.age += dt
+      puffs = puffs.filter(puff => puff.age < puff.life)
+      for (const puff of puffs) {
+        move(puff, cursor, now, dt)
+        const alpha = visible * 0.17 * Math.min(1, puff.age / 0.4) * (1 - puff.age / puff.life) ** 1.5
+        draw(x, cx + puff.x * unit, cy + puff.y * unit, (puff.radius + GROWTH * puff.age) * unit, alpha)
+      }
+    })
+  }, [onFrame, project])
 
   if (REDUCED) return null
   return <canvas ref={ref} className="weather" aria-hidden />

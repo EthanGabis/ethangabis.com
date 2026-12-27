@@ -9,10 +9,11 @@ export const BLEED = { top: 0, bottom: 0 }
 const pin = () => {
   if (BLEED.top && Math.abs(scrollY - BLEED.top) > 0.5) scrollTo(0, BLEED.top)
 }
+// index.html works out the sizes
 function measure() {
   Object.assign(BLEED, window.page.bars(MOBILE))
   pin()
-} // the sizes themselves: index.html
+}
 measure()
 if (IOS) {
   history.scrollRestoration = 'manual'

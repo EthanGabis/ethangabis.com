@@ -1,10 +1,7 @@
-// Hit-tests for click navigation. Screen-space quads, clockwise from top-left, y down; `out` is px of slop, outset from
-// the centroid (the same trick Desert uses to overdraw a glass quad).
-export const centroid = (q: number[][]) => [
-  q.reduce((a, c) => a + c[0] / 4, 0),
-  q.reduce((a, c) => a + c[1] / 4, 0),
-]
+import { bounds, centroid } from './math'
 
+// Hit-tests for click navigation. Screen-space quads, clockwise from top-left, y down; `out` is px of slop, outset from
+// the centroid.
 export function inQuad(q: number[][], x: number, y: number, out = 0) {
   if (out) {
     const [cx, cy] = centroid(q)
@@ -22,18 +19,16 @@ export const inBox = (el: Element | null | undefined, x: number, y: number, out 
   return !!r && x >= r.left - out && x <= r.right + out && y >= r.top - out && y <= r.bottom + out
 }
 
-// Park a keyboard stand-in on a projected quad's box. Writes only what changed: this runs every frame, and an unchanged
-// width/height must not dirty layout. no rect reads here — the numbers come from the engine's own projection.
-export function place(el: HTMLElement | null | undefined, xs: number[], ys: number[]) {
+// Puts a button for the keyboard on a projected quad. It runs in every frame, so it reads no layout and writes only what
+// has changed.
+export function place(el: HTMLElement | null | undefined, quad: number[][]) {
   if (!el) return
-  const x = Math.min(...xs),
-    y = Math.min(...ys),
-    w = Math.max(...xs) - x,
-    h = Math.max(...ys) - y
-  const t = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`,
-    ws = `${w.toFixed(1)}px`,
-    hs = `${h.toFixed(1)}px`
-  if (el.style.transform !== t) el.style.transform = t
-  if (el.style.width !== ws) el.style.width = ws
-  if (el.style.height !== hs) el.style.height = hs
+  const { left, top, right, bottom } = bounds(quad)
+  const next = {
+    transform: `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`,
+    width: `${(right - left).toFixed(1)}px`,
+    height: `${(bottom - top).toFixed(1)}px`,
+  }
+  for (const key of ['transform', 'width', 'height'] as const)
+    if (el.style[key] !== next[key]) el.style[key] = next[key]
 }

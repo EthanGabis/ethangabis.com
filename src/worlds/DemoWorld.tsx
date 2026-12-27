@@ -1,38 +1,36 @@
-import { useEffect, useRef, useState } from 'react'
-import { keepRoom, relayEsc, useIframe, type Feed } from './shared'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Embed } from './Embed'
+import type { Feed } from './shared'
 
-const START_MS = 800 // enough to build its shaders, before the desert is open
-const SPILL_MS = 4000 // the fluid pours its first colors, and then the picture behind the pane can hold still
-type DemoHooks = { reveal(): void; unreveal(): void; pause(on: boolean): void }
+// what the demo offers to the page around it (public/demo/app.js)
+interface DemoHooks {
+  reveal(): void
+  unreveal(): void
+  pause(paused: boolean): void
+}
 
-// The Engram demo, started bare (only the fluid) behind the pane. Its UI comes in at the end of its own dive and leaves on
-// the way back. It mounts early and stays. `awake`: the desert is open, so the fluid shows on the small screen; `on`: this is the dive's target.
-export function DemoWorld({
-  onFrame,
-  mount,
-  awake,
-  on,
-}: {
+const START = 800 // ms: enough to build its shaders, before the desert is open
+const SPILL = 4000 // ms: the fluid pours its first colours, and then the picture behind the pane can stand still
+const REVEAL = 0.9 // the progress at which the cover's words are gone
+
+interface Props {
   onFrame: Feed
   mount: boolean
-  awake: boolean
-  on: boolean
-}) {
-  const { ref, ok } = useIframe('/demo/index.html')
-  useEffect(() => {
-    const on = () => keepRoom(ref.current?.contentWindow)
-    addEventListener('mobilechange', on)
-    addEventListener('resize', on)
-    return () => {
-      removeEventListener('mobilechange', on)
-      removeEventListener('resize', on)
-    }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  const shown = useRef(false)
-  const hooks = () =>
-    (ref.current?.contentWindow as (Window & { __demo?: DemoHooks }) | null | undefined)?.__demo
-  const [loaded, setLoaded] = useState(false),
-    spilled = useRef(false)
+  awake: boolean // the desert is open, so the fluid shows on the small screen
+  on: boolean // this is the dive's target
+}
+
+// The Engram demo. It starts with only its fluid, behind the pane. Its controls come in at the end of its own dive, and leave
+// on the way back.
+export function DemoWorld({ onFrame, mount, awake, on }: Props) {
+  const frame = useRef<HTMLIFrameElement>(null)
+  const [loaded, setLoaded] = useState(false)
+  const spilled = useRef(false)
+  const hooks = useCallback(
+    () => (frame.current?.contentWindow as (Window & { __demo?: DemoHooks }) | null | undefined)?.__demo,
+    [],
+  )
+
   useEffect(() => {
     if (!loaded) return
     if (on || (awake && !spilled.current)) hooks()?.pause(false)
@@ -40,42 +38,33 @@ export function DemoWorld({
       spilled.current = true
       return
     }
-    const t = setTimeout(
-      () => {
-        if (awake) spilled.current = true
-        hooks()?.pause(true)
-      },
-      spilled.current ? 0 : awake ? SPILL_MS : START_MS,
-    )
-    return () => clearTimeout(t)
-  }, [loaded, awake, on]) // eslint-disable-line react-hooks/exhaustive-deps
+    const wait = spilled.current ? 0 : awake ? SPILL : START
+    const timer = setTimeout(() => {
+      if (awake) spilled.current = true
+      hooks()?.pause(true)
+    }, wait)
+    return () => clearTimeout(timer)
+  }, [hooks, loaded, awake, on])
+
+  const revealed = useRef(false)
   useEffect(
     () =>
       onFrame(({ p }) => {
-        const d = hooks()
-        if (!d) return
-        const want = p >= 0.9 // the cover's words are gone by now
-        if (want !== shown.current) {
-          shown.current = want
-          if (want) d.reveal()
-          else d.unreveal()
-        }
+        const demo = hooks()
+        if (!demo || p >= REVEAL === revealed.current) return
+        revealed.current = p >= REVEAL
+        if (revealed.current) demo.reveal()
+        else demo.unreveal()
       }),
-    [onFrame],
-  ) // eslint-disable-line react-hooks/exhaustive-deps
-  if (ok === false) return <div className="site missing">The demo did not load.</div>
-  if (!mount || !ok) return null // the pale ground of .hole-world.demo shows until the fluid fades in
+    [hooks, onFrame],
+  )
   return (
-    <iframe
-      ref={ref}
-      className={`site fade ${loaded ? 'live' : ''}`}
-      src="/demo/index.html?bare=1"
-      title="Engram demo"
-      onLoad={ev => {
-        relayEsc(ev)
-        keepRoom(ref.current?.contentWindow)
-        setLoaded(true)
-      }}
+    <Embed
+      url="/demo/index.html?bare=1"
+      title="The Engram demo"
+      mount={mount}
+      frame={frame}
+      onLoad={() => setLoaded(true)}
     />
   )
 }

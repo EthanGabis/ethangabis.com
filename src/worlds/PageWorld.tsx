@@ -1,5 +1,5 @@
+import { Pill } from '../Pill'
 import type { Project } from '../projects'
-import { Out } from '../Chrome'
 
 // The page of a project that has none of its own here: its name on its colours, and the way to it.
 export const PageWorld = ({
@@ -13,10 +13,10 @@ export const PageWorld = ({
     <h2>{name}</h2>
     <p>{line}</p>
     <p className="h-links">
-      {links.map(l => (
-        <Out key={l.href} href={l.href} icon={l.icon}>
-          {l.label}
-        </Out>
+      {links.map(link => (
+        <Pill key={link.href} href={link.href} icon={link.icon}>
+          {link.label}
+        </Pill>
       ))}
     </p>
   </div>

@@ -1,5 +1,5 @@
 import type { Mark, Quad, Stamp } from '../dive/config'
-import { centroid } from '../dive/hit'
+import { centroid, clamp, quadSize } from '../dive/math'
 import { nameOf, PROJECTS, type Computer, type Project } from '../projects'
 
 // Where the projects stand. The desert is one painting that goes on to both sides as its own reflection. Every GAP of its width
@@ -69,9 +69,8 @@ const outset = (q: Quad): Quad => {
 // each cover is composed in a fixed logical box of the glass's own aspect, mapped 1:1 onto it
 const COVER_W = 560
 const coverSize = (q: Quad): [number, number] => {
-  const w = ((q[1][0] - q[0][0] + q[2][0] - q[3][0]) / 2) * W,
-    h = ((q[3][1] - q[0][1] + q[2][1] - q[1][1]) / 2) * H
-  return [COVER_W, Math.round((COVER_W * h) / w)]
+  const [w, h] = quadSize(q)
+  return [COVER_W, Math.round((COVER_W * h * H) / (w * W))]
 }
 
 export interface Seat {
@@ -79,14 +78,14 @@ export interface Seat {
   c: Computer
   project: Project
   stop: number
-  two: boolean
+  two: boolean // one of a pair
   quad: Quad
   radius: R4
   size: [number, number]
   stamp: Stamp
-  top: number
-  x: number
-} // x: the pan that centres it
+  top: number // the row of the top of its case
+  x: number // the pan that centres it
+}
 export const offset = (stop: number) => stop * GAP // how far a stop is from the painting's middle: the pan that centres it
 export const SEATS: Seat[] = PROJECTS.flatMap((project, stop) =>
   project.computers.map((c, i, all) => {
@@ -163,7 +162,7 @@ export const narrow = (vis: number) => vis <= GAP * 1.6 // vis: the part of the 
 export const drift = (stop: number, pan: number, vis: number) => {
   if (!narrow(vis)) return 0
   const xs = SEATS.filter(s => s.stop === stop).map(s => s.x - offset(stop))
-  return Math.min(Math.max(pan - offset(stop), Math.min(...xs)), Math.max(...xs))
+  return clamp(pan - offset(stop), Math.min(...xs), Math.max(...xs))
 }
 export const follow = (stop: number, pan: number, vis: number): [number, number] => {
   const d = drift(stop, pan, vis)

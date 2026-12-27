@@ -1,16 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { DiveConfig, Quad } from '../dive/config'
-import { smooth } from '../dive/math'
-import { DiveScene } from '../dive/DiveScene'
-import { ChimneySmoke } from './ChimneySmoke'
-import { inQuad, place } from '../dive/hit'
-import type { Dive } from '../dive/useDive'
+import { useEffect, useEffectEvent, useRef, type ReactNode } from 'react'
 import { BLEED } from '../bleed'
+import type { DiveConfig, Quad } from '../dive/config'
+import { DiveScene } from '../dive/DiveScene'
+import { inQuad, place } from '../dive/hit'
+import { smooth } from '../dive/math'
+import type { Dive } from '../dive/useDive'
+import { listen } from '../listen'
 import { MOBILE, art } from '../mobile'
 import { scroll } from '../scroll'
+import { ChimneySmoke } from './ChimneySmoke'
 
-// Monitor glass corners as fractions of the image, clockwise from top-left (measured from layer-fg.png, outset 3 px into the bezel).
-export const CORNERS: Quad = [
+// Monitor glass corners as fractions of the image, clockwise from top-left (3 px into the frame around it).
+const CORNERS: Quad = [
   [0.5733, 0.616],
   [0.647, 0.623],
   [0.6456, 0.7171],
@@ -78,87 +79,75 @@ export const MEADOW: DiveConfig = {
   dofMagnification: 1,
   pan: MOBILE ? PAN : 0,
 }
-// The landing. `screen` is what lives on the monitor glass — the House scene, so p=1 here IS the house at p=0.
-// Clicking the projected glass is the scroll's twin: it tweens the same progress, so the handoff at p≥0.995 is unchanged.
-export function Meadow({
-  dive,
-  screen,
-  mobile,
-  on,
-}: {
+
+interface Props {
   dive: Dive
-  screen: ReactNode
+  screen: ReactNode // on the monitor: the desert, so the end of this dive is the start of the next one
   mobile: boolean
-  on: boolean
-}) {
+  shown: boolean
+}
+
+// The landing: a man at his desk in the mountains. A click anywhere dives into his monitor, by the same progress as a scroll.
+export function Meadow({ dive, screen, mobile, shown }: Props) {
+  const { engine, onFrame } = dive
   const hint = useRef<HTMLDivElement>(null),
     glass = useRef<HTMLDivElement>(null),
-    box = useRef<HTMLButtonElement>(null)
-  const [hover, setHover] = useState(false)
-  const hov = useRef(hover)
-  hov.current = hover
-  const press = useRef(0) // mousedown feedback: 60 ms of extra sheen, so a click reads before the dive starts
+    button = useRef<HTMLButtonElement>(null)
+  const hover = useRef(false)
+  const pressedUntil = useRef(0) // the glass answers a press at once, before the dive starts
+
   const enter = () => {
     if (scroll.level !== 'desert') scroll.tween(1)
   }
   useEffect(() => {
-    dive.engine.current?.setPan(mobile ? PAN : 0)
-  }, [mobile]) // eslint-disable-line react-hooks/exhaustive-deps
+    engine.current?.setPan(mobile ? PAN : 0)
+  }, [engine, mobile])
 
   useEffect(
     () =>
-      dive.onFrame(({ p }) => {
+      onFrame(({ p }) => {
         hint.current!.style.opacity = String(1 - smooth(0, 0.12, p))
-        glass.current!.style.setProperty(
-          '--glass',
-          String(
-            (1 - smooth(0.85, 0.97, p)) * (performance.now() < press.current ? 1.15 : hov.current ? 1.1 : 1),
-          ),
-        )
-        const q = dive.engine.current!.projectQuad('monitor'),
-          xs = q.map(c => c[0]),
-          ys = q.map(c => c[1])
-        place(box.current!, xs, ys) // the keyboard stand-in tracks the glass; the pointer is hit-tested against the quad itself
+        const light = performance.now() < pressedUntil.current ? 1.15 : hover.current ? 1.1 : 1
+        glass.current!.style.setProperty('--glass', String((1 - smooth(0.85, 0.97, p)) * light))
+        place(button.current, engine.current!.projectQuad('monitor'))
       }),
-    [dive.onFrame],
-  ) // eslint-disable-line react-hooks/exhaustive-deps
+    [engine, onFrame],
+  )
 
-  // only while the meadow owns the wheel: parked at p=1 behind the desert it must ignore the pointer entirely
-  useEffect(() => {
-    const on = (x: number, y: number) =>
-      scroll.level === 'meadow' &&
-      !!dive.engine.current &&
-      inQuad(dive.engine.current.projectQuad('monitor'), x, y, 6)
-    const onMove = (e: PointerEvent) => {
-      const h = !MOBILE && on(e.clientX, e.clientY + BLEED.top)
-      if (h !== hov.current) setHover(h)
-    } // no hover under a finger
-    // a click (or tap) ANYWHERE on the meadow dives in — not only the glass; the crumb/pills keep their own clicks
-    const onClick = (e: MouseEvent) => {
-      if (e.detail && scroll.level !== 'desert' && !(e.target as HTMLElement).closest?.('button, a')) enter()
-    }
-    const onDown = (e: PointerEvent) => {
-      if (on(e.clientX, e.clientY + BLEED.top)) press.current = performance.now() + 60
-    }
-    addEventListener('pointermove', onMove, { passive: true })
-    addEventListener('pointerdown', onDown, { passive: true })
-    addEventListener('click', onClick)
-    return () => {
-      removeEventListener('pointermove', onMove)
-      removeEventListener('pointerdown', onDown)
-      removeEventListener('click', onClick)
-    }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const isOnGlass = (ev: PointerEvent) =>
+    scroll.level === 'meadow' &&
+    !!engine.current &&
+    inQuad(engine.current.projectQuad('monitor'), ev.clientX, ev.clientY + BLEED.top, 6)
+  const onMove = useEffectEvent((ev: PointerEvent) => {
+    hover.current = !MOBILE && isOnGlass(ev)
+  })
+  const onDown = useEffectEvent((ev: PointerEvent) => {
+    if (isOnGlass(ev)) pressedUntil.current = performance.now() + 60
+  })
+  const onClick = useEffectEvent((ev: MouseEvent) => {
+    // detail 0: a button that the keyboard pressed
+    if (ev.detail && !(ev.target as Element).closest?.('button, a')) enter()
+  })
+  useEffect(
+    () =>
+      listen({
+        pointermove: ev => onMove(ev),
+        pointerdown: ev => onDown(ev),
+        click: ev => onClick(ev),
+      }),
+    [],
+  )
 
   return (
     <DiveScene
       dive={dive}
-      on={on}
+      shown={shown}
       style={{ cursor: 'pointer' }}
       before={<ChimneySmoke dive={dive} />}
       overlays={[
         {
           id: 'monitor',
+          mode: 'map',
           node: (
             <>
               {screen}
@@ -172,7 +161,7 @@ export function Meadow({
         {mobile ? 'Swipe up to step into the screen' : 'Scroll or click to step into the screen'}
       </div>
       <button
-        ref={box}
+        ref={button}
         className="hit"
         tabIndex={dive.p < 0.99 ? 0 : -1}
         onClick={enter}

@@ -1,162 +1,141 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { Links, ProjectBar } from './Chrome'
+import { restartOnContextLoss } from './contextLoss'
+import { DEBUG, Debug } from './debug'
 import { ahead, configUrls } from './dive/images'
+import type { FrameInfo } from './dive/config'
 import { useDive } from './dive/useDive'
-import { Meadow, MEADOW } from './scenes/Meadow'
-import { Desert, DESERT } from './scenes/Desert'
-import { HOME } from './scenes/field'
-import { Left, Links, ProjectBar } from './Chrome'
-import { opening } from './opening'
-import { Debug, DEBUG } from './debug'
+import { listen } from './listen'
 import { MOBILE } from './mobile'
+import { opening } from './opening'
+import { BackArrow } from './Pill'
+import { Desert } from './scenes/Desert'
+import { DESERT } from './scenes/desertConfig'
+import { HOME } from './scenes/field'
+import { MEADOW, Meadow } from './scenes/Meadow'
 import { scroll } from './scroll'
 import { PASS } from './worlds/shared'
 
-const LIT = 0.8 // meadow progress: the machines switch on, so they are open when you arrive
-const REST = 0.03 // so near its end a movement counts as over: the next step back is a new one
-const NEAR = 0.9 // meadow progress: the glass fills the screen, and the page's buttons change over
-type Scene = 'meadow' | 'desert'
+// progress of the meadow's dive
+const LIT = 0.8 // the computers switch on, so they are open on arrival
+const NEAR = 0.9 // the monitor fills the screen, and the buttons change over
+const ARRIVED = 0.995 // the desert takes over
+const REST = 0.03 // so near its end a movement counts as over
+const PATIENCE = 9000 // ms: on a very slow line the page opens with what there is
 
-// Scene router. Levels: meadow -> desert -> a site. The desert lives on the meadow's monitor glass, so meadow p=1 is desert
-// p=0 by construction; a site is the desert at p=1 with the wheel handed to the iframe.
+// The site is a row of levels: the meadow, the desert on the meadow's monitor, and a project on one of the desert's screens.
+// The end of one dive is the start of the next, so there is no cut. A project is the desert's dive at its end.
 export default function App() {
-  const [scene, setScene] = useState<Scene>('meadow')
-  const [ds, setDs] = useState<{ target: string; arrived: boolean }>({ target: HOME, arrived: false })
-  const [mobile, setMobile] = useState(MOBILE) // a coarse pointer in portrait (src/mobile.ts): the carousel desert, the back pill
-  useEffect(() => {
-    const on = () => setMobile(MOBILE)
-    addEventListener('mobilechange', on)
-    return () => removeEventListener('mobilechange', on)
-  }, [])
-  // Everything loads behind the dark tube (index.html): both scenes, every picture of theirs on the graphics chip. Then the page opens
-  // once, on the live scene, and it can be used at once. Nothing is added or changed after that. On a very slow line it opens with
-  // what there is.
+  const [scene, setScene] = useState<'meadow' | 'desert'>('meadow')
+  const [open, setOpen] = useState({ target: HOME, arrived: false })
+  const [mobile, setMobile] = useState(MOBILE)
+  useEffect(() => listen({ mobilechange: () => setMobile(MOBILE) }), [])
+  useEffect(restartOnContextLoss, [])
+
+  // Both scenes load behind the dark tube (index.html). Then the page opens once, and everything on it can be used.
   const [late, setLate] = useState(false)
   useEffect(() => {
-    ;[MEADOW, DESERT].flatMap(configUrls).forEach(u => ahead(u, true))
-    const t = setTimeout(setLate, 9000, true)
-    return () => clearTimeout(t)
+    for (const url of [MEADOW, DESERT].flatMap(configUrls)) void ahead(url, true)
+    const timer = setTimeout(() => setLate(true), PATIENCE)
+    return () => clearTimeout(timer)
   }, [])
   const meadow = useDive(MEADOW, scene === 'meadow')
-  const desert = useDive(DESERT, scene === 'desert', !(MOBILE ? meadow.ready || late : meadow.shown)) // a phone keeps little room for pictures: one scene after the other
+  // a phone has little memory for pictures, so there one scene follows the other
+  const desert = useDive(DESERT, scene === 'desert', !(MOBILE ? meadow.ready || late : meadow.shown))
+  // React then removes the page, and index.html shows its plain words
+  if (meadow.failed || desert.failed) throw new Error('a painting did not load')
   const steady = meadow.shown && ((meadow.ready && desert.ready) || late)
+  const { engine: meadowEngine, onFrame: onMeadowFrame } = meadow
+  const { engine: desertEngine } = desert
   useEffect(() => {
-    if (steady) void opening(meadow.engine.current!, desert.engine.current)
-  }, [steady]) // eslint-disable-line react-hooks/exhaustive-deps
-  const sceneRef = useRef(scene)
-  sceneRef.current = scene
-  const dsRef = useRef(ds)
-  dsRef.current = ds
-  const prevP = useRef(0)
-  const [near, setNear] = useState(false),
-    [lit, setLit] = useState(false) // near: the buttons change over; lit: the machines are on
-  const diveOut = useRef(false) // leaving the desert via Esc/crumb: the meadow dives back out; via wheel-up: it stays parked on the glass
+    if (steady) void opening(meadowEngine.current!, desertEngine.current)
+  }, [steady, meadowEngine, desertEngine])
 
-  // handoff: the meadow has straightened onto the glass -> hand over to the desert at 0. Rising edge only: coming back
-  // parks the meadow at p=1, which must not re-trigger.
-  useEffect(
-    () =>
-      meadow.onFrame(({ p }) => {
-        if (p >= 0.995 && prevP.current < 0.995 && sceneRef.current === 'meadow') setScene('desert')
-        // Until you arrive the desert is one still picture that only grows: its scene is not drawn again and no
-        // page in it is laid out while the zoom moves. Only the machines' shutters open, which costs the compositor nothing.
-        setNear(p > NEAR)
-        setLit(p > LIT)
-        prevP.current = p
-      }),
-    [meadow.onFrame],
-  ) // eslint-disable-line react-hooks/exhaustive-deps
+  const [near, setNear] = useState(false)
+  const [lit, setLit] = useState(false)
+  const lastP = useRef(0)
+  const onFrame = useEffectEvent(({ p }: FrameInfo) => {
+    // only on the way in: coming back, the meadow waits at the end of its dive
+    if (p >= ARRIVED && lastP.current < ARRIVED && scene === 'meadow') setScene('desert')
+    setNear(p > NEAR)
+    setLit(p > LIT)
+    lastP.current = p
+  })
+  useEffect(() => onMeadowFrame(frame => onFrame(frame)), [onMeadowFrame])
 
+  // the scroll moves one scene at a time
+  const divesOut = useRef(false) // the meadow was entered with a button, so its dive runs back by itself
   useEffect(() => {
-    const m = meadow.engine.current,
-      d = desert.engine.current
-    if (!steady || !(scene === 'desert' ? d : m)) return // the desert's engine is built a beat after the meadow's: bind once it is there (this re-runs)
-    // the desert has a third stop: the cover, where a dive is readable before the pass-through
-    if (scene === 'desert') m?.setProgress(1) // exactly 1: the last scroll step can leave it a hair short, and then the hidden meadow draws forever
-    if (scene === 'desert')
-      scroll.bind(
-        'desert',
-        0,
-        p => d!.setProgress(p),
-        dir => {
-          if (dir < 0 && d!.progress < 0.01) {
-            diveOut.current = false
-            setScene('meadow')
-          }
-        },
-        [0, PASS[0], 1],
-      )
-    else {
-      const parked = m!.progress > 0.5
-      scroll.bind(
-        'meadow',
-        parked ? 1 : 0,
-        p => m!.setProgress(p),
-        dir => {
-          if (dir > 0 && m!.progress >= 0.995) setScene('desert')
-        },
-      )
-      if (parked && diveOut.current) scroll.tween(0)
+    const outer = meadowEngine.current,
+      inner = desertEngine.current
+    if (!steady || !outer) return
+    if (scene === 'desert') {
+      if (!inner) return
+      outer.setProgress(1) // the last scroll step can leave it a little short, and then the hidden meadow never stops drawing
+      const onEdge = (direction: number) => {
+        if (direction > 0 || inner.progress >= 0.01) return
+        divesOut.current = false
+        setScene('meadow')
+      }
+      scroll.bind('desert', 0, p => inner.setProgress(p), onEdge, [0, PASS[0], 1])
+      return
     }
-  }, [scene, steady, meadow.ready, desert.ready]) // eslint-disable-line react-hooks/exhaustive-deps
+    const wasInside = outer.progress > 0.5
+    const onEdge = (direction: number) => {
+      if (direction > 0 && outer.progress >= ARRIVED) setScene('desert')
+    }
+    scroll.bind('meadow', wasInside ? 1 : 0, p => outer.setProgress(p), onEdge)
+    if (wasInside && divesOut.current) scroll.tween(0)
+  }, [scene, steady, meadow.ready, desert.ready, meadowEngine, desertEngine])
+  useEffect(() => scroll.lock(open.arrived), [open.arrived]) // the page of a project has the wheel for itself
 
-  const leave = () => {
-    desert.engine.current?.setProgress(0)
-    diveOut.current = true
+  // One level back: a project, its cover, the desert, the meadow. Escape leaves out the cover.
+  const back = (overCover: boolean) => {
+    if (scene === 'meadow') return scroll.tween(0)
+    if (open.arrived && overCover) return scroll.tween(PASS[0])
+    if (scroll.p > REST) return scroll.tween(0)
+    desertEngine.current?.setProgress(0)
+    divesOut.current = true
     setScene('meadow')
   }
-  const esc = () => {
-    // one step back: through the pane to the desert at rest, then out to the meadow
-    if (sceneRef.current !== 'desert') return scroll.tween(0)
-    if (scroll.p > REST) scroll.tween(0)
-    else leave()
-  }
-  const back = () => {
-    // the back button, one level at a time: site -> its cover -> the desert at rest -> the meadow
-    if (sceneRef.current !== 'desert') return scroll.tween(0)
-    if (dsRef.current.arrived) scroll.tween(PASS[0])
-    else if (scroll.p > REST) scroll.tween(0)
-    else leave()
-  }
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') esc()
-    }
-    addEventListener('keydown', onKey)
-    return () => removeEventListener('keydown', onKey)
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const onKey = useEffectEvent((ev: KeyboardEvent) => {
+    if (ev.key === 'Escape') back(false)
+  })
+  useEffect(() => listen({ keydown: ev => onKey(ev) }), [])
 
-  useEffect(() => scroll.lock(ds.arrived), [ds.arrived]) // inside a site the iframe owns the wheel
   return (
     <div className="root">
+      {/* the first painting shows these words as a texture */}
+      <h1 className="unseen">Ethan Gabis, product designer and developer</h1>
       {DEBUG && <Debug meadow={meadow} desert={desert} />}
       <Meadow
         dive={meadow}
-        on={steady}
+        shown={steady}
         mobile={mobile}
         screen={
           <Desert
             dive={desert}
+            around={meadow}
             active={scene === 'desert'}
             lit={lit}
-            around={meadow}
             mobile={mobile}
-            onState={setDs}
+            onState={setOpen}
           />
         }
       />
-      {/* one for each scene: what fades out keeps its own buttons */}
+      {/* one for each scene, so what fades out keeps its own buttons */}
       <Links on={!near && meadow.p < 0.1} onProjects={() => scroll.tween(1)} />
       <Links small on={near && desert.p < 0.1} />
       <button
-        className={`back ${near && !ds.arrived ? 'on' : ''}`}
-        inert={scene !== 'desert' || ds.arrived}
-        onClick={back}
+        className={`back ${near && !open.arrived ? 'on' : ''}`}
+        inert={scene !== 'desert' || open.arrived}
+        onClick={() => back(true)}
         aria-label="Back"
       >
-        <Left />
+        <BackArrow />
         <span>Back</span>
       </button>
-      <ProjectBar project={ds.arrived ? ds.target : null} onBack={back} />
+      <ProjectBar project={open.arrived ? open.target : null} onBack={() => back(true)} />
     </div>
   )
 }

@@ -1,20 +1,13 @@
 // The two passes, as GLSL. sceneFrag() composites the planes; postFrag() straightens the camera, defocuses, and adds vignette and grain.
 import type { DiveConfig, DiveLayer } from './config'
 
-export const R_MAX = 24,
+const R_MAX = 24,
   MAX_DOF = 9 // blur radii, px
 // star sparkle: a bloom every `rate` s per star (±38%), `dur` s long, peak brightness ×`gain` (±20% per star), with a
 // `crossLen` px (at dpr 1) diffraction cross. PICK is solved so ~2% of the stars are blooming at any moment.
 const SPARKLE = { rate: 6.5, dur: 0.6, gain: 2.2, crossLen: 8 }
 const flt = (v: number) => v.toFixed(4)
 
-export const VERT = `#version 300 es
-in vec2 aPos; void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`
-
-// The composite, generated for the config's planes: each plane is sampled through its own zoom and parallax, and composited
-// over the plate. A plane's defocus depends only on its depth (the distance of its zoom exponent from the target's), so one
-// object is never half sharp. The radius rides in alpha. A ground plane has an exponent per row, so its texel for a pixel
-// solves uv = lay(rel, zoom^e(uv), e(uv)): a seed at the flat exponent, then three half-step fixed-point iterations.
 // inside the glass (clockwise corners, px): the page above the canvas covers it, so both passes stop there
 const HOLE = `uniform vec2 uHole[4];
 bool hidden(vec2 p) {
@@ -39,6 +32,10 @@ vec4 stamps${i}(vec2 uv, vec2 d) {
   return o;
 }`
 }
+// The composite, generated for the config's planes: each plane is sampled through its own zoom and parallax, and composited
+// over the plate. A plane's defocus depends only on its depth (the distance of its zoom exponent from the target's), or on
+// its magnification where that asks for more, so one object is never half sharp. The radius rides in alpha. A ground plane has an exponent per row, so its texel for a pixel
+// solves uv = lay(rel, zoom^e(uv), e(uv)): a seed at the flat exponent, then three half-step fixed-point iterations.
 export function sceneFrag(L: DiveLayer[], lake: boolean, det: boolean, marks?: DiveConfig['marks']) {
   const M = L.length
   const layer = (l: DiveLayer, i: number) =>
@@ -227,4 +224,14 @@ void main() {
   fragColor = vec4(col, 1.0);
 }`
 
-/* homography: 4 points -> 3x3 (row-major), adjugate based */
+// the uniforms of the two passes
+export const sceneUniforms = (layers: DiveLayer[]) => [
+  ...['uPlate', 'uLake', 'uName', 'uDet', 'uDetRect', 'uDetW', 'uDetScale', 'uBezel', 'uMoon', 'uHorizon'],
+  ...['uNameA', 'uNameBand', 'uNameY', 'uNameAt', 'uNamePan', 'uNameGrid', 'uNameRow', 'uNames'],
+  ...['uRes', 'uCov', 'uDpr', 'uImgAspect', 'uTime', 'uDof', 'uHole'],
+  ...['uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP'],
+  ...['uZoom', 'uMag', 'uFocus', 'uFocusE', 'uPlateE', 'uPlanes', 'uPar'],
+  ...layers.map((_, i) => `uL${i}`),
+  ...layers.flatMap((layer, i) => (layer.ground ? [`uG${i}`] : [])),
+]
+export const POST_UNIFORMS = ['uScene', 'uRes', 'uDpr', 'uFpx', 'uDof', 'uTime', 'uFade', 'uHinv', 'uHole']

@@ -1,86 +1,90 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import type { DiveEngine } from './DiveEngine'
 import type { Dive } from './useDive'
 
 export interface Overlay {
   id: string
   node: ReactNode
-  className?: string
-  mode?: 'map' | 'reveal'
+  // 'map': the page is mapped onto the glass and scales with it. 'reveal': the page keeps its full size behind the glass,
+  // and the dive only opens the hole in front of it.
+  mode: 'map' | 'reveal'
 }
 
-// The fixed stage: canvas + one viewport-sized overlay slot per target + free DOM children (text, chrome) that position
-// themselves via dive.onFrame / dive.project; `before` paints between the canvas and the slots (lights on the painting). Slot modes: 'map' (default) — the slot is mapped onto the glass by a per-frame
-// matrix3d, so its content scales with the window; 'reveal' — the slot stays full-size and the glass is a hole cut with
-// clip-path, so the dive widens the hole over a world that never moves or zooms.
-// `inert`: a scene nested on another scene's glass is a picture until the handoff — no pointer, hover or focus anywhere in it.
+interface Props {
+  dive: Dive
+  shown?: boolean
+  overlays: Overlay[]
+  before?: ReactNode // between the painting and the pages: light and smoke
+  children?: ReactNode
+  className?: string
+  style?: CSSProperties
+  inert?: boolean // a scene on another one's glass is only a picture: no pointer, no focus
+}
+
+const set = (style: CSSStyleDeclaration, key: 'width' | 'height' | 'visibility', value: string) => {
+  if (style[key] === value) return false
+  style[key] = value
+  return true
+}
+
+function mapOnto(el: HTMLElement, id: string, engine: DiveEngine) {
+  el.style.transform = engine.getOverlayMatrix(id)
+  const [width, height] = engine.getOverlaySlot(id)
+  set(el.style, 'width', `${width}px`)
+  if (!set(el.style, 'height', `${height}px`)) return
+  // the glass is taller than the screen: what stands at the top and bottom of the page keeps its place on the screen
+  const more = (height - engine.size[1]) / 2
+  for (const inset of ['--st', '--sb'])
+    if (more > 0.5) el.style.setProperty(inset, `${more}px`)
+    else el.style.removeProperty(inset)
+}
+
+// The stage of a scene: the canvas, one slot for the page on each target's glass, and free children, which place themselves
+// with dive.onFrame.
 export function DiveScene({
-  dive,
-  overlays = [],
+  dive: { canvasRef, engine, onFrame, shown },
+  shown: on = shown,
+  overlays,
   before,
   children,
   className = '',
   style,
   inert,
-  on = dive.shown,
-}: {
-  dive: Dive
-  on?: boolean
-  overlays?: Overlay[]
-  before?: ReactNode
-  children?: ReactNode
-  className?: string
-  style?: CSSProperties
-  inert?: boolean
-}) {
+}: Props) {
   const slots = useRef<Record<string, HTMLDivElement | null>>({})
   useEffect(
     () =>
-      dive.onFrame(f => {
-        const e = dive.engine.current
+      onFrame(frame => {
+        const e = engine.current
         if (!e) return
-        for (const id in slots.current) {
-          const el = slots.current[id]
+        for (const [id, el] of Object.entries(slots.current)) {
           if (!el) continue
-          const seen = e.isReady && !e.isOff(id) ? 'visible' : 'hidden'
-          if (el.style.visibility !== seen) el.style.visibility = seen
-          if (seen === 'hidden') continue
-          if (el.dataset.mode === 'reveal') {
-            el.style.clipPath = e.getOverlayClip(id)
-            el.style.opacity = id !== f.targetId && f.cover > 0.55 ? '0' : '1'
-          } // other holes go once the target owns the screen
+          const visible = e.isReady && !e.isOff(id)
+          set(el.style, 'visibility', visible ? 'visible' : 'hidden')
+          if (!visible) continue
+          if (el.dataset.mode === 'map') mapOnto(el, id, e)
           else {
-            el.style.transform = e.getOverlayMatrix(id)
-            const [w, h] = e.getOverlaySlot(id),
-              ws = `${w}px`,
-              hs = `${h}px` // the slot's own layout box (see DiveEngine.getOverlaySlot); its content lays out in it
-            if (el.style.width !== ws) el.style.width = ws
-            if (el.style.height !== hs) {
-              el.style.height = hs
-              // a glass taller than the screen: what stands at the scene's top and bottom keeps its place on the screen (--st, --sb: index.css)
-              const more = (h - e.size[1]) / 2
-              for (const k of ['--st', '--sb'])
-                if (more > 0.5) el.style.setProperty(k, `${more}px`)
-                else el.style.removeProperty(k)
-            }
+            el.style.clipPath = e.getOverlayClip(id)
+            el.style.opacity = id !== frame.targetId && frame.cover > 0.55 ? '0' : '1'
           }
         }
       }),
-    [dive.onFrame],
-  ) // eslint-disable-line react-hooks/exhaustive-deps
+    [engine, onFrame],
+  )
   return (
     <div className={`stage ${on ? 'ready' : ''} ${className}`} style={style} inert={inert}>
-      <canvas ref={dive.canvasRef} />
+      <canvas ref={canvasRef} />
       {before}
-      {overlays.map(o => (
+      {overlays.map(({ id, mode, node }) => (
         <div
-          key={o.id}
-          className={`overlay ${o.className ?? ''}`}
-          data-mode={o.mode}
+          key={id}
+          className="overlay"
+          data-mode={mode}
           ref={el => {
-            slots.current[o.id] = el
+            slots.current[id] = el
           }}
         >
-          {o.node}
+          {node}
         </div>
       ))}
       {children}

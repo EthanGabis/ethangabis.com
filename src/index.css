@@ -37,6 +37,7 @@
     'Heebo', 'Helvetica Neue', Arial, sans-serif; /* the name on the mountain, and everything the site itself says */
   --mono: 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
 }
+/* no native scroll (and no rubber band): src/scroll.ts owns the wheel and the finger */
 html,
 body {
   margin: 0;
@@ -44,7 +45,7 @@ body {
   overflow: hidden;
   overscroll-behavior: none;
   background: var(--ground);
-} /* no native scroll (and no rubber band): src/scroll.ts owns the wheel and the finger */
+}
 body {
   color: var(--ink);
   font-family: var(--sans);
@@ -60,13 +61,14 @@ button {
   cursor: pointer;
 }
 
+/* dvh: a phone's browser bar comes and goes */
 .root {
   position: fixed;
   inset: 0;
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
-} /* dvh: a phone's browser bar comes and goes */
+}
 .bleed,
 .bleed body {
   height: auto;
@@ -80,7 +82,7 @@ button {
 .stage {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  overflow: clip; /* and not hidden: the browser would scroll it to a focused button outside the picture */
   background: var(--ground);
   opacity: 0;
   touch-action: none;
@@ -151,9 +153,10 @@ button {
   background: linear-gradient(90deg, transparent, #eaf6ff 8%, #ffffff 50%, #eaf6ff 92%, transparent);
   box-shadow: 0 0 10px rgba(220, 240, 255, 0.9);
 }
+/* switched off: the two bars meet, nothing shows */
 .crt.dark i {
   transform: none;
-} /* switched off: the two bars meet, nothing shows */
+}
 .crt.on i {
   animation: crt-open 340ms var(--on) cubic-bezier(0.2, 0.9, 0.25, 1) backwards;
 }
@@ -234,6 +237,15 @@ button {
     rgba(255, 255, 255, 0.06) 100%
   );
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .hint {
@@ -317,9 +329,10 @@ button {
 .desert[inert] .h-links a {
   pointer-events: none;
 }
+/* on the bright sand: dark, like the others */
 .h-one .pill {
   background: rgba(5, 6, 12, 0.72);
-} /* on the bright sand: dark, like the others */
+}
 .pill {
   display: inline-flex;
   align-items: center;
@@ -367,9 +380,10 @@ button {
   background: radial-gradient(closest-side, var(--g) 0%, transparent 100%);
   animation: breathe 4.2s ease-in-out infinite;
 }
+/* still while it is a picture on the meadow's monitor */
 .desert[inert] .glow-in {
   animation-play-state: paused;
-} /* still while it is a picture on the meadow's monitor */
+}
 .glow {
   --g: color-mix(in srgb, var(--a) 60%, transparent);
 }
@@ -404,16 +418,19 @@ button {
   overflow: hidden;
   will-change: transform;
 }
+/* the machines are off: nothing behind the black glass paints (after the switch-off has played) */
 .hole-world.unlit {
   visibility: hidden;
   transition: visibility 0s 1s;
-} /* the machines are off: nothing behind the black glass paints (after the switch-off has played) */
+}
 .hole-world.behind {
   visibility: hidden;
 }
+/* the demo's own ground, also behind the row that the bar will take */
 .hole-world.demo {
   background: #f1f0fb;
-} /* the demo's own ground, also behind the row that the bar will take */
+}
+/* the slot is wider or taller than the screen until the arrival: the pages inside must not be laid out twice */
 .world-vp {
   position: absolute;
   left: 18.75%;
@@ -421,16 +438,15 @@ button {
   width: 62.5%;
   height: 62.5%;
 }
-/* the slot is wider or taller than the screen until the arrival: the pages inside must not be laid out twice */
 .world-vp {
   left: calc(50% - 50vw);
   width: 100vw;
 }
+/* the monitor cover's character field (AsciiField): viewport-sized in the slot, so the clip gives it the glass and its cells stay screen-space */
 html:not(.mobile) .world-vp {
   top: calc(50% - 50vh);
   height: 100vh;
 }
-/* the monitor cover's character field (AsciiField): viewport-sized in the slot, so the clip gives it the glass and its cells stay screen-space */
 .field {
   position: absolute;
   inset: 0;
@@ -440,71 +456,7 @@ html:not(.mobile) .world-vp {
   pointer-events: none;
   will-change: opacity, filter;
 }
-/* the Mic hero fills the 160% box (white beyond the mesh, as above the site's header); its 200vh mesh is mounted 60vh down so the
-   white valley sits at the top of the glass at rest, and MicWorld slides it up 30vh by p=1 (the site's own framing) */
-.mic-hero {
-  position: absolute;
-  inset: -30%;
-  overflow: hidden;
-  background: #fff;
-}
-.mic-mesh {
-  position: absolute;
-  left: 18.75%;
-  top: 37.5%;
-  width: 62.5%;
-  height: 125%;
-  will-change: transform;
-}
-.mic-mesh.still * {
-  animation-play-state: paused !important;
-}
-.mic-pill {
-  text-decoration: none;
-}
-.mic-word {
-  display: block;
-}
-.mic-cta {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 4;
-  font-size: 4rem;
-  padding: 0.5rem 2.2rem;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.35s ease;
-}
-.mic-cta.on {
-  opacity: 1;
-  pointer-events: auto;
-}
-.mic-note {
-  position: absolute;
-  left: 50%;
-  top: calc(50% + 4.6rem);
-  transform: translateX(-50%);
-  z-index: 4;
-  margin: 0;
-  white-space: nowrap;
-  font: 500 17px/1.3 var(--display);
-  color: #fff;
-  text-shadow: 0 1px 14px rgba(24, 32, 140, 0.45);
-  opacity: 0;
-  transition: opacity 0.35s ease 0.12s;
-}
-.mic-note.on {
-  opacity: 1;
-  pointer-events: auto;
-}
-.mobile .mic-note {
-  white-space: normal;
-  width: 80vw;
-  text-align: center;
-  top: calc(50% + 4.2rem);
-}
+/* the smoke of the chimney, between the painting and the monitor's slot */
 .weather {
   position: absolute;
   inset: 0;
@@ -512,7 +464,7 @@ html:not(.mobile) .world-vp {
   height: 100%;
   display: block;
   pointer-events: none;
-} /* the chimney plume and the birds, between the painting and the monitor's slot */
+}
 /* a dark line and a light one: the first shows on a bright screen, the second on a dark one */
 .scan {
   position: absolute;
@@ -560,9 +512,10 @@ html:not(.mobile) .world-vp {
 .pane.monitor {
   background: #05060f;
 }
+/* its drift is the character field (AsciiField) */
 .pane.monitor i {
   display: none;
-} /* its drift is the character field (AsciiField) */
+}
 .pane.demo {
   background: rgba(240, 240, 255, 0.4);
   backdrop-filter: blur(10px) saturate(190%);
@@ -576,20 +529,22 @@ html:not(.mobile) .world-vp {
     radial-gradient(60% 44% at 44% 94%, rgba(52, 208, 240, 0.95), transparent),
     radial-gradient(42% 50% at 14% 14%, rgba(196, 164, 255, 0.8), transparent);
 }
+/* a phone does not blur a live page behind it: the same colours, painted */
 .mobile .pane.demo {
   background: #f1f0fb;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-} /* a phone does not blur a live page behind it: the same colours, painted */
+}
 /* the real hero in small, opaque: the glass at rest is too small a window on the full-size one. It hangs low, so the words are
    on its white, and rises to its place in the full-size hero behind it (--k: 0 → 1) as they fade; its drift ends there too. */
 .pane.mic {
   --low: 0.66;
   background: #fff;
 }
+/* a tall window: its words end higher */
 .mobile .pane.mic {
   --low: 0.57;
-} /* a tall window: its words end higher */
+}
 .pane.mic i {
   inset: 0;
   background: url(/mic/hero.webp) 0 0 / 100% 100% no-repeat;
@@ -606,7 +561,7 @@ html:not(.mobile) .world-vp {
   }
 }
 
-/* the cover: one left-aligned grid in the glass's own box (--W: its width, set by Desert.tsx), type in fractions of W, over the pane.
+/* the cover: one left-aligned grid in the glass's own box (--W: its width, set by Screen.tsx), type in fractions of W, over the pane.
    It is laid out as it is up close (--z: 1): title, name, sentence, paragraph, hint. At rest (--z: 0) the title and the sentence are
    larger and the rest is not there; the zoom moves the same words from one to the other. --t: the sentence up close. */
 .cover {
@@ -619,14 +574,16 @@ html:not(.mobile) .world-vp {
   transform-origin: 0 0;
   box-sizing: border-box;
   pointer-events: none;
-  padding: calc(0.09 * var(--W)) calc(0.09 * var(--W)) calc(0.06 * var(--W)); /* no will-change: the browser must draw the type again at each size, or the full-screen cover is an enlarged thumbnail */
+  padding: calc(0.09 * var(--W)) calc(0.09 * var(--W)) calc(0.06 * var(--W));
+  /* no will-change: the browser must draw the type again at each size, or the full-screen cover is an enlarged thumbnail */
   display: flex;
   flex-direction: column;
   align-items: flex-start; /* the hint is pushed to the bottom by margin, never pinned over the paragraph */
 }
+/* a tall window has room below */
 .mobile .cover {
   --t: 0.064;
-} /* a tall window has room below */
+}
 .cv-mark,
 .cv-sub,
 .cv-hint {
@@ -676,20 +633,20 @@ html:not(.mobile) .world-vp {
   font: 500 calc(0.024 * var(--W))/1.3 var(--mono);
   letter-spacing: 0.04em;
 }
+/* monitor: cyan wordmark over the character field */
 .cv-text,
 .cv-hint {
   opacity: calc((var(--z) - 0.76) * 4.2);
   translate: 0 calc(0.03 * var(--W) * var(--far));
 }
-/* monitor: cyan wordmark over the character field */
 .cover.monitor .cv-mark {
   color: #7ff3ff;
 }
+/* demo: the demo's glass tokens — dark ink on the frosted white-lilac pane */
 .cover.monitor .cv-sub,
 .cover.monitor .cv-hint {
   color: #8fdcff;
 }
-/* demo: the demo's glass tokens — dark ink on the frosted white-lilac pane */
 .cover.demo .cv-mark,
 .cover.demo .cv-tag {
   color: #1a1a2e;
@@ -698,10 +655,10 @@ html:not(.mobile) .world-vp {
 .cover.demo .cv-hint {
   color: #4a2fd0;
 }
+/* mic: blue and slate on the white of its hero */
 .cover.demo .cv-text {
   color: #2b2b47;
 }
-/* mic: blue and slate on the white of its hero */
 .cover.mic .cv-mark,
 .cover.mic .cv-sub,
 .cover.mic .cv-hint {
@@ -732,9 +689,6 @@ html:not(.mobile) .world-vp {
 .site.fade.live {
   opacity: 1;
 }
-.site.loading {
-  background: linear-gradient(rgba(255, 196, 90, 0.18), rgba(255, 196, 90, 0.18)), #1a0f14;
-} /* warm dim while an iframe loads */
 .site.page {
   display: flex;
   flex-direction: column;
@@ -787,9 +741,10 @@ html:not(.mobile) .world-vp {
 .links.on {
   opacity: 1;
 }
+/* on the bright sky: dark, like Back */
 .links .pill {
   background: rgba(5, 6, 12, 0.6);
-} /* on the bright sky: dark, like Back */
+}
 @media (hover: hover) {
   .links .pill:hover {
     background: #fff;
@@ -882,7 +837,7 @@ button:focus-visible {
   pointer-events: none;
 }
 
-/* ---- html.mobile: a coarse pointer in portrait (src/mobile.ts) — the desert is a carousel, one computer centred ---- */
+/* ---- html.mobile: a coarse pointer in portrait (src/mobile.ts) ---- */
 .mobile .h-name {
   top: calc(var(--st) + 8px);
   font-size: 17px;
@@ -917,6 +872,7 @@ button:focus-visible {
 .mobile .bar {
   inset: calc(14px + var(--st)) 8px auto;
 }
+/* the picture alone */
 .mobile .bar .pill,
 .mobile .back,
 .mobile .links.small .pill {
@@ -925,7 +881,7 @@ button:focus-visible {
   height: 44px;
   padding: 0;
   justify-content: center;
-} /* the picture alone */
+}
 .mobile .bar .pill svg,
 .mobile .back svg,
 .mobile .links.small svg {
@@ -933,6 +889,7 @@ button:focus-visible {
   height: 18px;
   margin: 0;
 }
+/* a very wide window crops the sand away: the line would lie on a keyboard */
 .mobile .bar .pill span,
 .mobile .back span,
 .mobile .links.small span {
@@ -942,7 +899,6 @@ button:focus-visible {
   overflow: hidden;
   clip-path: inset(50%);
 }
-/* a very wide window crops the sand away: the line would lie on a keyboard */
 @media (min-aspect-ratio: 19/10) {
   .h-one {
     bottom: calc(10px + var(--sb));
@@ -954,9 +910,10 @@ button:focus-visible {
   }
 }
 /* the carousel chrome: the chevrons stand beside the links, clear of every screen and its text (the sides of a phone move the row too) */
+/* the whole scene is one button: the browser would tint the full page at each tap */
 html {
   -webkit-tap-highlight-color: transparent;
-} /* the whole scene is one button: the browser would tint the full page at each tap */
+}
 .carousel {
   position: absolute;
   inset: 0;
@@ -983,9 +940,10 @@ html {
 .chev.r {
   right: calc(50% - 50vw + 2px + env(safe-area-inset-right));
 }
-.chev.off {
+.chev:disabled {
   color: rgba(255, 255, 255, 0.16);
   pointer-events: none;
+  cursor: default;
 }
 .dots {
   position: absolute;
@@ -1008,10 +966,10 @@ html {
 .mobile .cv-text {
   font-size: calc(0.047 * var(--W));
 }
+/* a screen that switches on: its words rise one after the other */
 .mobile .cv-hint {
   font-size: calc(0.042 * var(--W));
 }
-/* a screen that switches on: its words rise one after the other */
 .cover[data-phase='on'] :is(.cv-sub, .cv-tag) {
   animation: rise 0.42s calc(var(--on) + 60ms) cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }

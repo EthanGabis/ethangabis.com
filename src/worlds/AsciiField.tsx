@@ -1,16 +1,16 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef } from 'react'
 import { smooth } from '../dive/math'
+import { bindFullScreenTriangle, createProgram, FULL_SCREEN_VERTEX, uniformsOf } from '../gl'
 import { PASS, type Feed } from './shared'
 
-// The monitor cover's background: a live purple→cyan character field on its pane. A viewport-sized WebGL2 canvas in the
-// slot (so the slot's clip gives it the glass, and its cells are screen-space: crisp at any zoom), drawn only inside the
-// glass's bounding box. Two passes: a cell-resolution pre-pass (domain-warped fbm → luminance, vignetted so the centre is
-// calm, sparse flicker, rare white sparks), then a glyph pass sampling a JetBrains Mono atlas per screen cell. The veil
-// under the type (.55→.85 of the ground, top→bottom of the glass) is in the glyph pass so it follows the glass at every p.
-const RAMP = ' .,:;irs23xftCL5SGAEXPhHM#9&@',
-  CELL = [10, 13] // css px per cell
-const VERT = `#version 300 es
-in vec2 aPos; void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`
+// The live background of the monitor's cover: a field of characters, purple to cyan. The canvas has the size of the viewport,
+// so a character is as sharp far away as it is up close, and only the part inside the glass is drawn. Two passes: the
+// first one works out how bright each character is, one pixel per character, and the second one draws them from a sheet.
+const RAMP = ' .,:;irs23xftCL5SGAEXPhHM#9&@' // dark to bright
+const CELL = [10, 13] // px
+const SHARP = 4 // the sheet's characters are this much larger
+const INTERVAL = 30 // ms: the field drifts slowly, so 30 frames per second show all of it
+
 const LIT_FRAG = `#version 300 es
 precision highp float; uniform float uTime; uniform vec4 uGlass; out vec4 o;   // uGlass: centre + half size, in cells
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -41,176 +41,160 @@ void main(){
   float veil = mix(.3, mix(.85, .55, f.y), 1. - smoothstep(.72, 1., f.x));      // .55→.85 under the type column, lighter past it
   o = vec4(mix(mix(ground, col, g), ground, veil), 1.); }`
 
-const compile = (gl: WebGL2RenderingContext, frag: string) => {
-  const p = gl.createProgram()!
-  for (const [type, src] of [
-    [gl.VERTEX_SHADER, VERT],
-    [gl.FRAGMENT_SHADER, frag],
-  ] as const) {
-    const s = gl.createShader(type)!
-    gl.shaderSource(s, src)
-    gl.compileShader(s)
-    gl.attachShader(p, s)
-  }
-  gl.linkProgram(p)
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) console.error('[field]', gl.getProgramInfoLog(p))
-  return p
-}
-// one row of RAMP glyphs, atlas cells 4× the css cell, redrawn once the face is in
-function atlas(gl: WebGL2RenderingContext) {
-  const S = 4,
-    c = document.createElement('canvas')
-  c.width = CELL[0] * S * RAMP.length
-  c.height = CELL[1] * S
-  const tex = gl.createTexture()!
+type Box = [number, number, number, number] // left, top, right, bottom, in px
+
+// one row of characters, drawn again when the font has arrived
+function createSheet(gl: WebGL2RenderingContext) {
+  const [width, height] = CELL.map(v => v * SHARP)
+  const canvas = document.createElement('canvas')
+  canvas.width = width * RAMP.length
+  canvas.height = height
+  const texture = gl.createTexture()!
   const draw = () => {
-    const x = c.getContext('2d')!
-    x.clearRect(0, 0, c.width, c.height)
+    const x = canvas.getContext('2d')!
+    x.clearRect(0, 0, canvas.width, height)
     x.fillStyle = '#fff'
-    x.font = `500 ${CELL[1] * S * 0.86}px "JetBrains Mono", monospace`
+    x.font = `500 ${height * 0.86}px "JetBrains Mono", monospace`
     x.textAlign = 'center'
     x.textBaseline = 'middle'
-    for (let i = 0; i < RAMP.length; i++) x.fillText(RAMP[i], (i + 0.5) * CELL[0] * S, c.height * 0.54)
-    gl.bindTexture(gl.TEXTURE_2D, tex)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c)
+    for (const [i, character] of [...RAMP].entries()) x.fillText(character, (i + 0.5) * width, height * 0.54)
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas)
     gl.generateMipmap(gl.TEXTURE_2D)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
   }
   draw()
-  document.fonts
-    .load(`500 40px "JetBrains Mono"`)
-    .then(draw)
-    .catch(() => {})
-  return tex
+  document.fonts.load('500 40px "JetBrains Mono"').then(draw, () => {})
+  return texture
+}
+
+function createRenderer(canvas: HTMLCanvasElement) {
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false })
+  if (!gl) return null
+  const dpr = Math.min(devicePixelRatio || 1, 2)
+  const [cellWidth, cellHeight] = CELL.map(v => v * dpr)
+  const light = createProgram(gl, FULL_SCREEN_VERTEX, LIT_FRAG),
+    glyphs = createProgram(gl, FULL_SCREEN_VERTEX, GLYPH_FRAG),
+    u = {
+      ...uniformsOf(gl, light, ['uTime', 'uGlass']),
+      ...uniformsOf(gl, glyphs, ['uLit', 'uAtlas', 'uCell', 'uCells', 'uN', 'uRect']),
+    }
+  bindFullScreenTriangle(gl)
+  const sheet = createSheet(gl),
+    cells = gl.createTexture()!,
+    framebuffer = gl.createFramebuffer()!
+  gl.bindTexture(gl.TEXTURE_2D, cells)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, cells, 0)
+  gl.useProgram(glyphs)
+  gl.uniform1i(u.uLit, 0)
+  gl.uniform1i(u.uAtlas, 1)
+  gl.uniform1f(u.uN, RAMP.length)
+  gl.uniform2f(u.uCell, cellWidth, cellHeight)
+  let columns = 0,
+    rows = 0
+
+  return {
+    // its own box: the slot can be laid out larger than the viewport
+    resize() {
+      canvas.width = (canvas.clientWidth || innerWidth) * dpr
+      canvas.height = (canvas.clientHeight || innerHeight) * dpr
+      columns = Math.ceil(canvas.width / cellWidth)
+      rows = Math.ceil(canvas.height / cellHeight)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, cells)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, columns, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+    },
+    draw(seconds: number, [x0, y0, x1, y1]: Box) {
+      const left = x0 * dpr,
+        right = x1 * dpr,
+        bottom = canvas.height - y1 * dpr, // GL counts from the bottom
+        top = canvas.height - y0 * dpr
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
+      gl.viewport(0, 0, columns, rows)
+      gl.disable(gl.SCISSOR_TEST)
+      gl.useProgram(light)
+      gl.uniform1f(u.uTime, seconds)
+      gl.uniform4f(
+        u.uGlass,
+        (left + right) / 2 / cellWidth,
+        (bottom + top) / 2 / cellHeight,
+        Math.max((right - left) / 2 / cellWidth, 1),
+        Math.max((top - bottom) / 2 / cellHeight, 1),
+      )
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.viewport(0, 0, canvas.width, canvas.height)
+      gl.enable(gl.SCISSOR_TEST)
+      gl.scissor(left - 2, bottom - 2, right - left + 4, top - bottom + 4)
+      gl.useProgram(glyphs)
+      gl.activeTexture(gl.TEXTURE1)
+      gl.bindTexture(gl.TEXTURE_2D, sheet)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, cells)
+      gl.uniform2f(u.uCells, columns, rows)
+      gl.uniform4f(u.uRect, left, bottom, right, top)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+    },
+  }
 }
 
 export function AsciiField({ onFrame, on }: { onFrame: Feed; on: boolean }) {
-  const live = useRef(on)
-  live.current = on
-  const cv = useRef<HTMLCanvasElement>(null)
+  const ref = useRef<HTMLCanvasElement>(null)
+  const isOn = useEffectEvent(() => on)
   useEffect(() => {
-    const c = cv.current!,
-      gl = c.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false })
-    if (!gl) return // the opaque pane is the fallback
-    const dpr = Math.min(devicePixelRatio || 1, 2),
-      cw = CELL[0] * dpr,
-      ch = CELL[1] * dpr
-    const lit = compile(gl, LIT_FRAG),
-      glyph = compile(gl, GLYPH_FRAG),
-      U = (p: WebGLProgram, n: string) => gl.getUniformLocation(p, n)
-    const vb = gl.createBuffer()
-    gl.bindBuffer(gl.ARRAY_BUFFER, vb)
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
-    for (const p of [lit, glyph]) {
-      const a = gl.getAttribLocation(p, 'aPos')
-      gl.enableVertexAttribArray(a)
-      gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0)
-    }
-    const rt = gl.createTexture()!,
-      fb = gl.createFramebuffer()!,
-      at = atlas(gl)
-    gl.bindTexture(gl.TEXTURE_2D, rt)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, rt, 0)
-    let cx = 0,
-      cy = 0,
-      box = [0, 0, 0, 0],
-      k = 0,
-      raf = 0
-    const fit = () => {
-      c.width = (c.clientWidth || innerWidth) * dpr
-      c.height = (c.clientHeight || innerHeight) * dpr
-      cx = Math.ceil(c.width / cw)
-      cy = Math.ceil(c.height / ch) // its own box: the slot may be laid out larger than the viewport
-      gl.bindTexture(gl.TEXTURE_2D, rt)
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, cx, cy, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
-    }
-    fit()
-    let lastDraw = 0,
-      warm = false
+    const canvas = ref.current!
+    const renderer = createRenderer(canvas)
+    if (!renderer) return // the pane under it is opaque
+    let box: Box = [0, 0, 0, 0]
+    let passed = 0 // 0..1: how far the camera is through the pane
+    let lastDraw = 0
+    let raf = 0
     const draw = (now: number) => {
-      raf = requestAnimationFrame(draw)
-      const [x0, y0, x1, y1] = box
-      if ((!live.current && warm) || k >= 1 || x1 <= x0 || y1 <= y0) return
-      if (now - lastDraw < 30) return // the field drifts slowly: 30 fps shows all of it
       lastDraw = now
-      const t = now / 1000,
-        R = [x0 * dpr, c.height - y1 * dpr, x1 * dpr, c.height - y0 * dpr] // device px, bottom-up
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
-      gl.viewport(0, 0, cx, cy)
-      gl.disable(gl.SCISSOR_TEST)
-      gl.useProgram(lit)
-      gl.uniform1f(U(lit, 'uTime'), t)
-      gl.uniform4f(
-        U(lit, 'uGlass'),
-        (R[0] + R[2]) / 2 / cw,
-        (R[1] + R[3]) / 2 / ch,
-        Math.max((R[2] - R[0]) / 2 / cw, 1),
-        Math.max((R[3] - R[1]) / 2 / ch, 1),
-      )
-      gl.drawArrays(gl.TRIANGLES, 0, 3)
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-      gl.viewport(0, 0, c.width, c.height)
-      gl.enable(gl.SCISSOR_TEST)
-      gl.scissor(R[0] - 2, R[1] - 2, R[2] - R[0] + 4, R[3] - R[1] + 4)
-      gl.useProgram(glyph)
-      gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, rt)
-      gl.activeTexture(gl.TEXTURE1)
-      gl.bindTexture(gl.TEXTURE_2D, at)
-      gl.uniform1i(U(glyph, 'uLit'), 0)
-      gl.uniform1i(U(glyph, 'uAtlas'), 1)
-      gl.uniform2f(U(glyph, 'uCell'), cw, ch)
-      gl.uniform2f(U(glyph, 'uCells'), cx, cy)
-      gl.uniform1f(U(glyph, 'uN'), RAMP.length)
-      gl.uniform4f(U(glyph, 'uRect'), R[0], R[1], R[2], R[3])
-      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      renderer.draw(now / 1000, box)
     }
-    // one small picture now: the GPU builds a program at its first use, and that must not be when the screen switches on
-    box = [0, 0, 20, 20]
-    draw(1e4)
-    cancelAnimationFrame(raf)
-    box = [0, 0, 0, 0]
-    lastDraw = 0
-    warm = true
-    raf = requestAnimationFrame(draw)
-    // the slot changes its size, around its centre, when the scene arrives, not only with the window. The glass has not moved on the
-    // screen, and the next frame of the scene may be some time away: the box moves with the slot, and is drawn before it is shown.
-    let was = [c.clientWidth, c.clientHeight]
-    const ro = new ResizeObserver(() => {
-      const w = c.clientWidth,
-        h = c.clientHeight,
-        dx = (w - was[0]) / 2,
-        dy = (h - was[1]) / 2
-      was = [w, h]
+    const isSeen = () => isOn() && passed < 1 && box[2] > box[0] && box[3] > box[1]
+    const loop = (now: number) => {
+      raf = requestAnimationFrame(loop)
+      if (now - lastDraw >= INTERVAL && isSeen()) draw(now)
+    }
+
+    // One small picture now: the GPU builds a program at its first use, and that must not be when the screen switches on.
+    renderer.resize()
+    renderer.draw(10, [0, 0, 20, 20])
+    raf = requestAnimationFrame(loop)
+
+    // The slot also changes its size, around its middle, when the scene arrives. The glass has not moved on the screen then,
+    // and the scene's next frame can be some time away. So the box moves with the slot, and the new canvas is drawn at once.
+    let size = [canvas.clientWidth, canvas.clientHeight]
+    const observer = new ResizeObserver(() => {
+      const next = [canvas.clientWidth, canvas.clientHeight]
+      const dx = (next[0] - size[0]) / 2,
+        dy = (next[1] - size[1]) / 2
+      size = next
       if (box[2] > 0) box = [box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy]
-      fit()
-      lastDraw = 0
-      cancelAnimationFrame(raf)
-      draw(performance.now())
+      renderer.resize()
+      if (isSeen()) draw(performance.now())
     })
-    ro.observe(c)
-    if (import.meta.env.DEV)
-      (window as any).__field = (now: number) => {
-        draw(now)
-        cancelAnimationFrame(raf)
-      } // one frame by hand (timing, hidden tabs)
-    const off = onFrame(f => {
-      // the glass bbox in viewport px; fades + blurs away with the pane through the pass
-      box = [f.box[0] + f.at[0], f.box[1] + f.at[1], f.box[2] + f.at[0], f.box[3] + f.at[1]]
-      k = smooth(PASS[0], PASS[1], f.p)
-      c.style.opacity = String(1 - k)
-      c.style.filter = k > 0 ? `blur(${14 * k}px)` : ''
+    observer.observe(canvas)
+
+    const stop = onFrame(({ p, at: [x, y], box: [left, top, right, bottom] }) => {
+      box = [left + x, top + y, right + x, bottom + y]
+      passed = smooth(PASS[0], PASS[1], p)
+      canvas.style.opacity = String(1 - passed)
+      canvas.style.filter = passed > 0 ? `blur(${14 * passed}px)` : ''
     })
     return () => {
       cancelAnimationFrame(raf)
-      ro.disconnect()
-      off()
-    } // the context stays (a re-run reuses it; the screen never unmounts)
+      observer.disconnect()
+      stop()
+    }
   }, [onFrame])
-  return <canvas ref={cv} className="field" />
+  return <canvas ref={ref} className="field" />
 }

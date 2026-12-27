@@ -1,14 +1,16 @@
 import type { ReactNode } from 'react'
-import { MIC_URL, PAPER_URL, REPO_URL } from './links'
 import type { Mark } from './dive/config'
+import { MIC_URL, PAPER_URL, REPO_URL } from './links'
 import { MicLogo } from './mic/MicLogo'
+import type { IconName } from './Pill'
 import { demo, mic, monitor, plain } from './scenes/marks'
+import { AsciiField } from './worlds/AsciiField'
 import { DemoWorld } from './worlds/DemoWorld'
 import { MicWorld } from './worlds/MicWorld'
 import { MonitorWorld } from './worlds/MonitorWorld'
 import { PageWorld } from './worlds/PageWorld'
-import type { WorldProps } from './worlds/shared'
-import './mic/mic-background.css' // the MIC pill
+import type { Feed, WorldProps } from './worlds/shared'
+import './mic/mic.css'
 
 // The projects, left to right in the desert. This list is the only place that knows them: the computers, their places, the names
 // behind the dunes, the text, the dots and the links all come from it (src/scenes/field.ts makes the places).
@@ -17,27 +19,33 @@ import './mic/mic-background.css' // the MIC pill
 //   { id: 'thing', name: 'Thing', line: 'What it is, in a few words.', colors: ['#ffb36b', '#ff4d6d'],
 //     links: [{ href: 'https://…', icon: 'out', label: 'thing.com' }],
 //     computers: [{ id: 'thing', tag: 'What it does, on its screen.', text: 'Two or three sentences, up close.' }] }
-export type Link = { href: string; icon: 'github' | 'out' | 'page'; label: string }
+export interface Link {
+  href: string
+  icon: IconName
+  label: string
+}
 export interface Computer {
-  id: string // also its class name: .pane, .cover and .glow can have a style of their own in index.css
+  id: string // also a class name, for a style of its own in index.css
   label?: string // the title on its screen: what opens there. Default: Website
-  tag: string
-  text: string // under the title: one sentence (40 characters at most: three lines), and the paragraph that appears up close
-  logo?: ReactNode // in place of the name, up close
-  mark?: Mark['paint'] // the project's name in this computer's own style: it changes to that when this one is chosen
-  light?: boolean // a bright page: the floating buttons on it turn light
+  tag: string // one sentence under the title, at most 40 characters: it has three lines
+  text: string // the paragraph that appears up close
+  logo?: ReactNode // in place of the project's name, up close
+  mark?: Mark['paint'] // the project's name in this computer's own style, for when it is chosen
+  light?: boolean // its page is bright, so the buttons on it are light too
   live?: boolean // its page moves behind the frosted pane while it stands in the desert (not on a phone)
-  world?: (w: WorldProps) => ReactNode // what is behind the glass; default: a page in the project's colours with its first link
+  early?: boolean // its page loads as soon as the dive into it begins
+  background?: (props: { onFrame: Feed; on: boolean }) => ReactNode // a live picture on the pane, behind the words
+  world?: (props: WorldProps) => ReactNode // the page behind the glass. Default: the project's name on its colours
 }
 export interface Project {
   id: string
   name: string
   line: string
-  more?: string // more: a second sentence, where there is room
+  more?: string // a second sentence, where there is room
   colors: [string, string]
-  links: Link[] // the first one also floats on the opened page
-  mark?: Mark['paint']
-  cap?: number // the name in the sky, painted its own way; cap: the height of its capitals, a fraction of the painting's
+  links: Link[] // the first one also floats on the open page
+  mark?: Mark['paint'] // the name in the sky, painted its own way
+  cap?: number // the height of its capitals, as a fraction of the painting's
   computers: Computer[] // one, or two side by side. The last one is the first choice
 }
 
@@ -60,7 +68,8 @@ export const PROJECTS: Project[] = [
         mark: monitor,
         tag: 'A year of memory you can fly through.',
         text: 'The memory of one fictional person. Each week is a sun, its days are planets. Open one and read down to the original record.',
-        world: w => <MonitorWorld onFrame={w.onFrame} early={w.calm > 1} arrived={w.arrived} />,
+        background: props => <AsciiField {...props} />,
+        world: w => <MonitorWorld onFrame={w.onFrame} early={w.calm > 1} />,
       },
       {
         id: 'demo',
@@ -68,6 +77,7 @@ export const PROJECTS: Project[] = [
         mark: demo,
         light: true,
         live: true,
+        early: true,
         tag: 'An agent that remembers a whole life.',
         text: 'Ten fictional people, 14 recorded runs. Watch the agent search a year of memory and build a dashboard from what it finds.',
         world: w => <DemoWorld onFrame={w.onFrame} mount={w.calm > 0} awake={w.awake} on={w.diving} />,
@@ -96,10 +106,10 @@ export const PROJECTS: Project[] = [
   },
 ]
 
-// ?projects=6 in a development build: the desert as it will be, with stand-ins after the real ones
-if (import.meta.env.DEV || import.meta.env.VITE_REPORT) {
-  const n = Number(new URLSearchParams(location.search).get('projects')) || 0
-  const TRY: [string, string, string][] = [
+// ?projects=6, but not on the public site: the desert with stand-ins after the real projects
+if (import.meta.env.MODE !== 'production') {
+  const n = Number(new URLSearchParams(globalThis.location?.search).get('projects')) || 0
+  const STAND_INS: [string, string, string][] = [
     ['Third', '#ffb36b', '#ff4d6d'],
     ['Fourth', '#b6ff8a', '#12b886'],
     ['Fifth', '#ffe27a', '#ff8a00'],
@@ -107,7 +117,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_REPORT) {
     ['Seventh', '#8affea', '#0077ff'],
     ['Eighth', '#ffffff', '#7a8bb8'],
   ]
-  for (const [name, a, b] of TRY.slice(0, Math.max(0, n - PROJECTS.length))) {
+  for (const [name, a, b] of STAND_INS.slice(0, Math.max(0, n - PROJECTS.length))) {
     const id = name.toLowerCase()
     PROJECTS.push({
       id,

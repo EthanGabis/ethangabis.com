@@ -1,7 +1,7 @@
 import type { Mark } from '../dive/config'
-import { D as MIC } from '../mic/MicLogo'
+import { OUTLINE as MIC } from '../mic/MicLogo'
 
-// The names that stand in the sky of the phone's desert, each in its own project's lettering and light. `cap` is the height of a
+// The names that stand in the sky of the desert, each in its own project's lettering and light. `cap` is the height of a
 // capital in px, (cx, y) the middle of the word on its baseline.
 type Ctx = CanvasRenderingContext2D
 type Shape = { draw: (x: Ctx, at?: number) => void; box: [number, number, number, number] } // fills the word in the current style

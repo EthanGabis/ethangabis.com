@@ -1,94 +1,102 @@
-// What a scene hands to the engine, and what the engine reports back on every frame.
-export type Quad = [[number, number], [number, number], [number, number], [number, number]]
+// What a scene gives to the engine, and what the engine reports in every frame. Positions are fractions of the painting.
+export type Quad = [[number, number], [number, number], [number, number], [number, number]] // clockwise from the top left
 export type LayerKind = 'sky' | 'mtn' | 'mid' | 'fg' | 'plain'
+
+// one plane of the painting
 export interface DiveLayer {
   url: string
-  exponent: number
-  kind?: LayerKind // mid: the lake ripples; fg: the detail insert; else plain
-  preScale?: number // the plane is drawn this much larger than the frame (edge margin)
-  amp?: number // cursor-parallax amplitude, fraction of the front plane's (default by kind: sky .10, mtn .25, mid .55, else 1)
-  stars?: boolean // the plane's bright specks twinkle + a sparse procedural star field over its dark sky (above `horizon`)
-  moon?: { cx: number; cy: number; r: number } // no stars in front of it (image fractions; r of the width)
-  ground?: [number, number, number, number] // a floor: the exponent runs from `far` at row y0 to `near` at row y1 [far, near, y0, y1], so the floor under an object moves with it; `exponent` then only seeds the solver
-  mirror?: boolean // past the painting's edge the plane goes on as its own reflection (a sky, a floor)
-  stamps?: Stamp[] // the picture is a sheet of figures: each one is drawn at its places, back to front, and nothing else of it
-  pan?: number // how much of setPan() this plane slides (default 1; less on far planes, so a pan reads as depth)
+  exponent: number // it zooms by zoom^exponent: 0 stands still, 1 goes with the front plane
+  kind?: LayerKind // mid: has the lake. fg: has the detail picture
+  preScale?: number // it is drawn this much larger than the frame, which gives it a margin
+  amp?: number // the cursor's parallax, as a fraction of the front plane's. Default: by kind (AMPLITUDE in DiveEngine.ts)
+  pan?: number // the share of setPan() that it follows. Default: 1
+  stars?: boolean // its bright specks twinkle, and there are more stars over its dark parts, above `horizon`
+  moon?: { cx: number; cy: number; r: number } // no stars in front of it
+  // A floor: its exponent goes from `far` at the row y0 to `near` at the row y1, so the ground under an object moves with it.
+  ground?: [far: number, near: number, y0: number, y1: number]
+  mirror?: boolean // past the painting's edge it goes on as its own reflection
+  stamps?: Stamp[] // its picture is a sheet of figures, and only these are drawn, back to front
 }
-// a figure cut from a plane's picture (box) and set down again: its point `from` stands at `to`, k times its size
-export type Stamp = {
+
+// a figure from a sheet (its box there), set down with its point `from` at `to`, k times its size
+export interface Stamp {
   box: [number, number, number, number]
   from: [number, number]
   to: [number, number]
   k: number
 }
-// a name in the sky: its middle, baseline and capital height as fractions of the painting, and how it is painted (px)
-export type Mark = {
-  x: number
+
+// a name in the sky
+export interface Mark {
+  x: number // its middle
   baseline: number
-  cap: number
-  sink: number
-  paint: (x: CanvasRenderingContext2D, cap: number, cx: number, y: number) => void
+  cap: number // the height of its capitals
+  sink: number // how far it goes down until the ground hides all of it
+  paint: (x: CanvasRenderingContext2D, cap: number, cx: number, y: number) => void // in px
 }
 
 export interface DiveConfig {
-  layers: DiveLayer[]
-  backplate?: string
-  plateLayer?: number // the plane the backplate follows (default: the first 'mid', else the front)
-  lake?: string // a mask: white = water
-  detail?: { url: string; rect: [number, number, number, number]; sourceScale: number }
+  layers: DiveLayer[] // back to front
+  backplate?: string // the whole painting, flat: shown first, and under the planes
+  plateLayer?: number // the plane that the backplate goes with. Default: the first 'mid', else the front
+  lake?: string // a mask: white is water
+  detail?: { url: string; rect: [number, number, number, number]; sourceScale: number } // a sharper picture of one part
+
+  // the screens that a dive can go into
   targets: {
     id: string
     quad: Quad
-    coverSize?: [number, number]
-    layer?: number
+    layer?: number // default: the front
+    coverSize?: [number, number] // px of a box that is mapped onto the glass
+    radius?: [number, number, number, number] // of the glass's corners, in fractions of the painting's width
     straighten?: { start: number; end: number }
-    radius?: [number, number, number, number]
-  }[] // quads: image fractions, clockwise from TL, on plane `layer` (default the front); coverSize: logical px of a box mapped 1:1 onto the glass; radius: CRT corner radii (fractions of the image width) — the reveal clip follows them
+  }[]
   focusTargetId: string
-  // rides the back plane, drawn under layer behindLayerIndex. `sub`: a companion line drawn into the SAME texture, directly
-  // below the name and sharing its left edge — one canvas, one transform, one parallax/zoom/DoF/fade path, occluded
-  // identically. sub.cap (its cap height) and sub.gap (name baseline -> sub cap top) are multiples of `cap`.
-  // `portrait` (used while the viewport is taller than wide): the words on their own lines, left-aligned at x of the VISIBLE
-  // width, cap ≤ `cap` — shrunk so the last line's tail ends inside the occluder, whose left silhouette is `peak`: [row, x]
-  // image fractions, top down. baseline: the last line's; lineGap: baseline to baseline, in caps. The sub wraps to the same wedge.
-  nameTexture?: {
-    text: string
-    font: string
-    color: string
-    x: number
-    baseline: number
-    cap: number
-    behindLayerIndex: number
-    sub?: { text: string; font: string; color: string; cap: number; gap: number }
-    portrait?: { x: number; baseline: number; cap: number; lineGap: number; peak: [number, number][] }
-  }
-  // titles under layer 1, each centred at its x, `gap` apart. They zoom with the back plane and slide by `pan`
+  straighten: { start: number; end: number } // the progress in which the camera turns square to the glass
+
+  nameTexture?: Title
+  // Names that stand on the back plane, behind the next one. The first `stops` words stand `gap` apart. Each of the others
+  // can take the place of one of them (DiveEngine.setName).
   marks?: {
     fonts: string[]
     words: Mark[]
     stops: number
     gap: number
-    pan: number
-    follow: (stop: number, pan: number, vis: number) => [number, number]
-  } // the first `stops` words stand `gap` apart; the others can take the place of one of them (DiveEngine.setName)
+    pan: number // the share of setPan() that they follow
+    follow: (stop: number, pan: number, visible: number) => [number, number] // how far one is from its place
+  }
+
   wide?: boolean // the painting goes on to both sides as its own reflection
-  cover?: 'all' // behind a phone browser's bottom bar (src/bleed.ts): the painting reaches the end of the page; default: it ends at the bar and its `mirror` planes go on
-  lift?: number // the painting sits this much higher, fraction of its height
-  straighten: { start: number; end: number }
-  horizon?: number // row of the ridge: stars stop above it
-  dofMagnification: number
-  parallax?: number // cursor parallax travel, fraction of the frame (default 0.008)
+  cover?: 'all' // on an iPhone the painting ends at the page's end, and not at the browser's bar (src/bleed.ts)
+  lift?: number // the painting stands this much higher
+  overscan?: number // it is this much larger than the window, so that no edge shows when the camera turns
+  pan?: number // the first setPan()
+  horizon?: number // the row of the ridge
+  parallax?: number // how far the painting follows the cursor
+  dofMagnification: number // how much the enlargement of a picture adds to its blur
   reducedMotion?: boolean
-  overscan?: number // cover zoom of the whole frame (default OVERSCAN); more when straightening starts early, so no out-of-image edge is ever exposed
-  lite?: boolean // a phone: half the DoF taps
-  pan?: number // the crop's first sideways slide (see setPan)
+  lite?: boolean // for a phone: half the samples of the blur
 }
+
+// Words on the back plane, under the layer `behindLayerIndex`, with a smaller line below. Sizes are capital heights.
+export interface Title {
+  text: string
+  font: string
+  color: string
+  x: number // the left edge
+  baseline: number
+  cap: number
+  behindLayerIndex: number
+  sub?: { text: string; font: string; color: string; cap: number; gap: number } // cap and gap in caps of the title
+  // In a tall window every word has its own line, and x is a fraction of the visible width. The words get smaller until the
+  // last one ends behind the mountain. peak: the mountain's left outline, as [row, x] from the top down.
+  portrait?: { x: number; baseline: number; cap: number; lineGap: number; peak: [number, number][] }
+}
+
 export interface FrameInfo {
   p: number
-  zoom: number
-  H: number[]
-  s: number
   targetId: string
-  quad: number[][]
-  cover: number
-} // cover: focus glass area / viewport area
+  quad: number[][] // the target's glass before the camera straightens
+  H: number[] // the straightening
+  cover: number // the share of the viewport that the glass covers
+}

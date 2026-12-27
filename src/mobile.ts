@@ -3,12 +3,16 @@
 // The test itself stands in index.html, because the first picture needs it before any module runs.
 declare global {
   interface Window {
+    // made in index.html
     page: {
       mobile(): boolean
       bars(mobile: boolean): { top: number; bottom: number }
       start(): void
       open: Promise<void>
     }
+  }
+  interface WindowEventMap {
+    mobilechange: Event
   }
 }
 const detect = window.page.mobile
