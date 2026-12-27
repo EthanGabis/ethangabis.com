@@ -6,18 +6,35 @@ const fill = { position: 'absolute', inset: 0 } as const
 
 // back to front
 const blobs = [
-  'blob-shadow-left', 'blob-shadow-right',
-  'ridge-far', 'ridge-mid', 'ridge-near',
-  'blob-sky-left', 'blob-sky-right',
-  'blob-ocean-left', 'blob-ocean-right',
-  'blob-navy-left', 'blob-navy-right',
+  'blob-shadow-left',
+  'blob-shadow-right',
+  'ridge-far',
+  'ridge-mid',
+  'ridge-near',
+  'blob-sky-left',
+  'blob-sky-right',
+  'blob-ocean-left',
+  'blob-ocean-right',
+  'blob-navy-left',
+  'blob-navy-right',
   'blob-deep-center',
-  'blob-accent-left', 'blob-accent-right', 'blob-accent-bottom-left',
+  'blob-accent-left',
+  'blob-accent-right',
+  'blob-accent-bottom-left',
   'blob-highlight-bottom',
-  'blob-mist-left', 'blob-mist-right',
-  'orb-large-1', 'orb-large-2', 'orb-large-3',
-  'orb-medium-1', 'orb-medium-2', 'orb-medium-3', 'orb-medium-4',
-  'orb-small-1', 'orb-small-2', 'orb-small-3', 'orb-small-4',
+  'blob-mist-left',
+  'blob-mist-right',
+  'orb-large-1',
+  'orb-large-2',
+  'orb-large-3',
+  'orb-medium-1',
+  'orb-medium-2',
+  'orb-medium-3',
+  'orb-medium-4',
+  'orb-small-1',
+  'orb-small-2',
+  'orb-small-3',
+  'orb-small-4',
 ]
 
 // The hero background of hebrew-tts.com, without its text. It fills its parent, which must be 200vh tall: the live site shows
@@ -27,7 +44,7 @@ export function MicBackground() {
   const { x } = useMouseParallax({ intensity: 25, disabled: !loaded })
 
   useEffect(() => {
-    const t = setTimeout(() => setLoaded(true), 1900)   // the entrance: 1.5 s, after a 0.2 s delay
+    const t = setTimeout(() => setLoaded(true), 1900) // the entrance: 1.5 s, after a 0.2 s delay
     return () => clearTimeout(t)
   }, [])
 
@@ -40,7 +57,9 @@ export function MicBackground() {
           className={`gradient-mesh ${loaded ? 'loaded' : 'with-entrance'}`}
           style={{ transform: `translateX(${loaded ? x * 0.5 : 0}px)`, pointerEvents: 'none' }}
         >
-          {blobs.map((c) => <div key={c} className={`blob ${c}`} />)}
+          {blobs.map(c => (
+            <div key={c} className={`blob ${c}`} />
+          ))}
 
           <div
             style={{

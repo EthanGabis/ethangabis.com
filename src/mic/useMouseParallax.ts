@@ -1,13 +1,13 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef } from 'react'
 
 interface ParallaxOffset {
-  x: number;
-  y: number;
+  x: number
+  y: number
 }
 
 interface UseMouseParallaxOptions {
-  intensity?: number;
-  disabled?: boolean;
+  intensity?: number
+  disabled?: boolean
 }
 
 /**
@@ -39,36 +39,39 @@ interface UseMouseParallaxOptions {
  * ```
  */
 export function useMouseParallax(options: UseMouseParallaxOptions = {}): ParallaxOffset {
-  const { intensity = 20, disabled = false } = options;
-  const [offset, setOffset] = useState<ParallaxOffset>({ x: 0, y: 0 });
-  const lastUpdateRef = useRef(0);
+  const { intensity = 20, disabled = false } = options
+  const [offset, setOffset] = useState<ParallaxOffset>({ x: 0, y: 0 })
+  const lastUpdateRef = useRef(0)
 
-  const handleMouseMove = useCallback((e: MouseEvent) => {
-    // Throttle to 60fps (16ms) for performance
-    const now = Date.now();
-    if (now - lastUpdateRef.current < 16) return;
-    lastUpdateRef.current = now;
+  const handleMouseMove = useCallback(
+    (e: MouseEvent) => {
+      // Throttle to 60fps (16ms) for performance
+      const now = Date.now()
+      if (now - lastUpdateRef.current < 16) return
+      lastUpdateRef.current = now
 
-    // Normalize to -1 to 1 range centered on viewport
-    const x = (e.clientX / window.innerWidth - 0.5) * 2;
-    const y = (e.clientY / window.innerHeight - 0.5) * 2;
-    setOffset({
-      x: x * intensity,
-      y: y * intensity * 0.5 // Reduce vertical movement
-    });
-  }, [intensity]);
+      // Normalize to -1 to 1 range centered on viewport
+      const x = (e.clientX / window.innerWidth - 0.5) * 2
+      const y = (e.clientY / window.innerHeight - 0.5) * 2
+      setOffset({
+        x: x * intensity,
+        y: y * intensity * 0.5, // Reduce vertical movement
+      })
+    },
+    [intensity],
+  )
 
   useEffect(() => {
     // Skip if disabled or user prefers reduced motion
-    if (disabled) return;
-    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (disabled) return
+    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
 
     // Skip on touch devices
-    if (typeof window !== 'undefined' && 'ontouchstart' in window) return;
+    if (typeof window !== 'undefined' && 'ontouchstart' in window) return
 
-    window.addEventListener('mousemove', handleMouseMove);
-    return () => window.removeEventListener('mousemove', handleMouseMove);
-  }, [handleMouseMove, disabled]);
+    window.addEventListener('mousemove', handleMouseMove)
+    return () => window.removeEventListener('mousemove', handleMouseMove)
+  }, [handleMouseMove, disabled])
 
-  return offset;
+  return offset
 }

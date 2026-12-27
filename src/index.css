@@ -1,258 +1,1069 @@
 /* the four faces, served from this site */
-@font-face { font-family: 'Heebo'; src: url('@fontsource-variable/heebo/files/heebo-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; font-display: block; }
-@font-face { font-family: 'Instrument Sans'; src: url('@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2') format('woff2'); font-weight: 400 700; font-display: swap; }
-@font-face { font-family: 'Inter'; src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
-@font-face { font-family: 'JetBrains Mono'; src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2'); font-weight: 100 800; font-display: swap; }
+@font-face {
+  font-family: 'Heebo';
+  src: url('@fontsource-variable/heebo/files/heebo-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  src: url('@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2')
+    format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 800;
+  font-display: swap;
+}
 /* Single committed dark look: the photos are the light; the page is the dark around them. */
 :root {
   --ground: #05060c;
-  --st: env(safe-area-inset-top); --sb: env(safe-area-inset-bottom); --vis: 100dvh;   /* on an iPhone src/bleed.ts sets them: the page goes on behind the browser's bars */
+  --st: env(safe-area-inset-top);
+  --sb: env(safe-area-inset-bottom);
+  --vis: 100dvh; /* on an iPhone src/bleed.ts sets them: the page goes on behind the browser's bars */
   --cyan: #1efcff;
   --ink: #ffffff;
   --sans: 'Instrument Sans', 'Helvetica Neue', Arial, sans-serif;
-  --display: 'Heebo', 'Helvetica Neue', Arial, sans-serif;   /* the name on the mountain, and everything the site itself says */
+  --display:
+    'Heebo', 'Helvetica Neue', Arial, sans-serif; /* the name on the mountain, and everything the site itself says */
   --mono: 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
 }
-html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--ground); }   /* no native scroll (and no rubber band): src/scroll.ts owns the wheel and the finger */
-body { color: var(--ink); font-family: var(--sans); touch-action: none; -webkit-font-smoothing: antialiased; }
-button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--ground);
+} /* no native scroll (and no rubber band): src/scroll.ts owns the wheel and the finger */
+body {
+  color: var(--ink);
+  font-family: var(--sans);
+  touch-action: none;
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
 
-.root { position: fixed; inset: 0; height: 100vh; height: 100dvh; overflow: hidden; }   /* dvh: a phone's browser bar comes and goes */
-.bleed, .bleed body { height: auto; overflow: visible; }
-.bleed .root { position: absolute; inset: 0 0 auto; height: calc(var(--st) + var(--vis) + var(--sb)); }
-.stage { position: absolute; inset: 0; overflow: hidden; background: var(--ground); opacity: 0; touch-action: none; }
-.stage.ready { opacity: 1; }
-.stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.root {
+  position: fixed;
+  inset: 0;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+} /* dvh: a phone's browser bar comes and goes */
+.bleed,
+.bleed body {
+  height: auto;
+  overflow: visible;
+}
+.bleed .root {
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(var(--st) + var(--vis) + var(--sb));
+}
+.stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--ground);
+  opacity: 0;
+  touch-action: none;
+}
+.stage.ready {
+  opacity: 1;
+}
+.stage > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
 
 /* a viewport-sized slot mapped onto a target's glass by matrix3d each frame; content is clipped to the glass */
 .overlay {
-  position: absolute; inset: 0; transform-origin: 0 0; overflow: hidden; visibility: hidden;
-  background: var(--ground); pointer-events: none;
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  overflow: hidden;
+  visibility: hidden;
+  background: var(--ground);
+  pointer-events: none;
   /* no will-change: Chrome must re-raster at each scale so the content is downsampled cleanly, not aliased */
 }
-.overlay[data-mode=reveal] { transition: opacity .25s ease; }
+.overlay[data-mode='reveal'] {
+  transition: opacity 0.25s ease;
+}
 
 /* The machines' screens. They are dark out on the meadow and power on when you arrive in the desert; going back out
    switches them off again. Two shutter bars meet in the middle (the picture opening from a line, and collapsing back to
    one), with a bright hairline that flashes on the way in and shrinks to a dot on the way out. --on/--off stagger them.
    Mapped onto the glass by the pane's own matrix, so it keystones with the machine. */
-.crt { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; will-change: transform; }
-.crt i { position: absolute; left: -1px; right: -1px; height: 50.6%; transform: scaleY(0); background: #04050a; }
-.crt i.t { top: -1px; transform-origin: 0 0; } .crt i.b { bottom: -1px; transform-origin: 0 100%; }
-.crt > span { position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; display: block; opacity: 0;
-  background: linear-gradient(90deg, transparent, #eaf6ff 8%, #ffffff 50%, #eaf6ff 92%, transparent); box-shadow: 0 0 10px rgba(220, 240, 255, .9); }
-.crt.dark i { transform: none; }                         /* switched off: the two bars meet, nothing shows */
-.crt.on i { animation: crt-open 340ms var(--on) cubic-bezier(.2, .9, .25, 1) backwards; }
-.crt.on > span { animation: crt-flash 460ms var(--on) ease-out backwards; }
-.crt.off i { transform: none; animation: crt-close 260ms var(--off) ease-in backwards; }
-.crt.off > span { animation: crt-collapse 440ms var(--off) ease-in forwards; }
-@keyframes crt-open { from { transform: none; } }
-@keyframes crt-close { from { transform: scaleY(0); } }
-@keyframes crt-flash {                                  /* a hairline, then gone as the picture takes over */
-  0% { opacity: 0; transform: scaleX(.15); }
-  12% { opacity: 1; transform: scaleX(1); }
-  45% { opacity: .9; }
-  100% { opacity: 0; }
+.crt {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+  will-change: transform;
 }
-@keyframes crt-collapse {                               /* bright line, then squeezed to a dot */
-  0% { opacity: 0; transform: scaleX(1); }
-  40% { opacity: 1; transform: scaleX(1); }
-  75% { opacity: 1; transform: scaleX(.35); }
-  100% { opacity: 0; transform: scaleX(.02); }
+.crt i {
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  height: 50.6%;
+  transform: scaleY(0);
+  background: #04050a;
 }
-.reduced .crt i { animation: none; }
-.reduced .crt > span { display: none; }
+.crt i.t {
+  top: -1px;
+  transform-origin: 0 0;
+}
+.crt i.b {
+  bottom: -1px;
+  transform-origin: 0 100%;
+}
+.crt > span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  display: block;
+  opacity: 0;
+  background: linear-gradient(90deg, transparent, #eaf6ff 8%, #ffffff 50%, #eaf6ff 92%, transparent);
+  box-shadow: 0 0 10px rgba(220, 240, 255, 0.9);
+}
+.crt.dark i {
+  transform: none;
+} /* switched off: the two bars meet, nothing shows */
+.crt.on i {
+  animation: crt-open 340ms var(--on) cubic-bezier(0.2, 0.9, 0.25, 1) backwards;
+}
+.crt.on > span {
+  animation: crt-flash 460ms var(--on) ease-out backwards;
+}
+.crt.off i {
+  transform: none;
+  animation: crt-close 260ms var(--off) ease-in backwards;
+}
+.crt.off > span {
+  animation: crt-collapse 440ms var(--off) ease-in forwards;
+}
+@keyframes crt-open {
+  from {
+    transform: none;
+  }
+}
+@keyframes crt-close {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes crt-flash {
+  /* a hairline, then gone as the picture takes over */
+  0% {
+    opacity: 0;
+    transform: scaleX(0.15);
+  }
+  12% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+  45% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes crt-collapse {
+  /* bright line, then squeezed to a dot */
+  0% {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+  40% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+  75% {
+    opacity: 1;
+    transform: scaleX(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(0.02);
+  }
+}
+.reduced .crt i {
+  animation: none;
+}
+.reduced .crt > span {
+  display: none;
+}
 
-.glass {                                                     /* reflection + 1px inner edge; fades "through the glass" */
-  position: absolute; inset: 0; opacity: var(--glass, 1); pointer-events: none;
-  background: linear-gradient(112deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.05) 38%, rgba(255,255,255,0) 58%, rgba(255,255,255,.06) 100%);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);
+.glass {
+  /* reflection + 1px inner edge; fades "through the glass" */
+  position: absolute;
+  inset: 0;
+  opacity: var(--glass, 1);
+  pointer-events: none;
+  background: linear-gradient(
+    112deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.05) 38%,
+    rgba(255, 255, 255, 0) 58%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
 }
 
-.hint {   /* a phone and a laptop both cut the bottom of the painting: the hint brings its own ground */
-  position: absolute; left: 50%; bottom: calc(32px + var(--sb)); transform: translateX(-50%); pointer-events: none; white-space: nowrap;
-  padding: 11px 18px; border-radius: 999px; background: rgba(5, 6, 12, .72); font: 500 15px/1 var(--display); color: #fff;
+.hint {
+  /* a phone and a laptop both cut the bottom of the painting: the hint brings its own ground */
+  position: absolute;
+  left: 50%;
+  bottom: calc(32px + var(--sb));
+  transform: translateX(-50%);
+  pointer-events: none;
+  white-space: nowrap;
+  padding: 11px 18px;
+  border-radius: 999px;
+  background: rgba(5, 6, 12, 0.72);
+  font: 500 15px/1 var(--display);
+  color: #fff;
 }
 
 /* ---- desert: the title in the top row, and under each stop what it is and where to go. Its name stands in the sky ---- */
-.desert-text { position: absolute; inset: 0; pointer-events: none; color: #fff; will-change: transform, opacity; font: 500 16px/1.35 var(--display); }
-.h-name { position: absolute; left: 0; right: 0; top: calc(var(--st) + 24px); margin: 0; text-align: center; font: 700 clamp(22px, 2vw, 34px)/44px var(--display); letter-spacing: -.02em; }
-.h-one { position: absolute; left: 0; bottom: calc(26px + var(--sb)); width: 0; will-change: transform; }
-.h-one > div { position: absolute; left: 0; bottom: 0; translate: -50%; width: max-content; max-width: min(470px, 29vw); text-align: center; }
-.h-one p { margin: 0; text-wrap: balance; text-shadow: 0 1px 2px rgba(50, 8, 0, .7), 0 0 14px rgba(50, 8, 0, .7); }
-.h-one .h-more { margin-top: 4px; font-size: 14px; font-weight: 400; }
-@media (max-height: 1019px), (max-width: 1639px) { .h-more { display: none; } }
-.h-links { display: flex; justify-content: center; gap: 8px; } .h-one .h-links { margin-top: 9px; }
-.h-links a { pointer-events: auto; } .desert[inert] .h-links a { pointer-events: none; }
-.h-one .pill { background: rgba(5, 6, 12, .72); }   /* on the bright sand: dark, like the others */
-.pill { display: inline-flex; align-items: center; gap: 7px; padding: 9px 14px; border-radius: 999px; background: rgba(255, 255, 255, .14); color: #fff; font: 500 14px/1 var(--display); text-decoration: none; text-shadow: none; white-space: nowrap; transition: background .15s ease, color .15s ease; }
-.pill svg { width: 15px; height: 15px; margin-left: -2px; flex: none; }
-@media (hover: hover) { .pill:hover { background: #fff; color: #0b0b12; } }
+.desert-text {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: #fff;
+  will-change: transform, opacity;
+  font: 500 16px/1.35 var(--display);
+}
+.h-name {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--st) + 24px);
+  margin: 0;
+  text-align: center;
+  font: 700 clamp(22px, 2vw, 34px)/44px var(--display);
+  letter-spacing: -0.02em;
+}
+.h-one {
+  position: absolute;
+  left: 0;
+  bottom: calc(26px + var(--sb));
+  width: 0;
+  will-change: transform;
+}
+.h-one > div {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  translate: -50%;
+  width: max-content;
+  max-width: min(470px, 29vw);
+  text-align: center;
+}
+.h-one p {
+  margin: 0;
+  text-wrap: balance;
+  text-shadow:
+    0 1px 2px rgba(50, 8, 0, 0.7),
+    0 0 14px rgba(50, 8, 0, 0.7);
+}
+.h-one .h-more {
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 400;
+}
+@media (max-height: 1019px), (max-width: 1639px) {
+  .h-more {
+    display: none;
+  }
+}
+.h-links {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.h-one .h-links {
+  margin-top: 9px;
+}
+.h-links a {
+  pointer-events: auto;
+}
+.desert[inert] .h-links a {
+  pointer-events: none;
+}
+.h-one .pill {
+  background: rgba(5, 6, 12, 0.72);
+} /* on the bright sand: dark, like the others */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: 500 14px/1 var(--display);
+  text-decoration: none;
+  text-shadow: none;
+  white-space: nowrap;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.pill svg {
+  width: 15px;
+  height: 15px;
+  margin-left: -2px;
+  flex: none;
+}
+@media (hover: hover) {
+  .pill:hover {
+    background: #fff;
+    color: #0b0b12;
+  }
+}
 
 /* the screens' light on the bezel and keyboard: a soft additive disc at each glass, breathing ±6%, brighter on hover */
-.glow { position: absolute; left: 0; top: 0; width: 200px; height: 200px; pointer-events: none; mix-blend-mode: screen; will-change: transform, opacity; }
-.glow-in { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(closest-side, var(--g) 0%, transparent 100%); animation: breathe 4.2s ease-in-out infinite; }
-.desert[inert] .glow-in { animation-play-state: paused; }   /* still while it is a picture on the meadow's monitor */
-.glow { --g: color-mix(in srgb, var(--a) 60%, transparent); } .glow.monitor { --g: rgba(30, 252, 255, .5); } .glow.demo { --g: rgba(214, 205, 255, .6); } .glow.mic { --g: rgba(150, 195, 255, .6); }
-@keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: .88; } }
+.glow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 200px;
+  height: 200px;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  will-change: transform, opacity;
+}
+.glow-in {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--g) 0%, transparent 100%);
+  animation: breathe 4.2s ease-in-out infinite;
+}
+.desert[inert] .glow-in {
+  animation-play-state: paused;
+} /* still while it is a picture on the meadow's monitor */
+.glow {
+  --g: color-mix(in srgb, var(--a) 60%, transparent);
+}
+.glow.monitor {
+  --g: rgba(30, 252, 255, 0.5);
+}
+.glow.demo {
+  --g: rgba(214, 205, 255, 0.6);
+}
+.glow.mic {
+  --g: rgba(150, 195, 255, 0.6);
+}
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.88;
+  }
+}
 
 /* a hole in the painting: the world behind the glass, translated with it, never scaled. The box is 160% of the scene, centred;
    the scene-sized layer inside (.world-vp: the iframes, the character field) follows the glass but never lets its edge into it.
    Percentages, not vw/vh: a scene nested on a glass is laid out at its slot's size, which can exceed the viewport. */
-.hole-world { position: absolute; left: -30%; top: -30%; width: 160%; height: 160%; overflow: hidden; will-change: transform; }
-.hole-world.unlit { visibility: hidden; transition: visibility 0s 1s; }   /* the machines are off: nothing behind the black glass paints (after the switch-off has played) */
-.hole-world.behind { visibility: hidden; }
-.hole-world.demo { background: #f1f0fb; }   /* the demo's own ground, also behind the row that the bar will take */
-.world-vp { position: absolute; left: 18.75%; top: 18.75%; width: 62.5%; height: 62.5%; }
+.hole-world {
+  position: absolute;
+  left: -30%;
+  top: -30%;
+  width: 160%;
+  height: 160%;
+  overflow: hidden;
+  will-change: transform;
+}
+.hole-world.unlit {
+  visibility: hidden;
+  transition: visibility 0s 1s;
+} /* the machines are off: nothing behind the black glass paints (after the switch-off has played) */
+.hole-world.behind {
+  visibility: hidden;
+}
+.hole-world.demo {
+  background: #f1f0fb;
+} /* the demo's own ground, also behind the row that the bar will take */
+.world-vp {
+  position: absolute;
+  left: 18.75%;
+  top: 18.75%;
+  width: 62.5%;
+  height: 62.5%;
+}
 /* the slot is wider or taller than the screen until the arrival: the pages inside must not be laid out twice */
-.world-vp { left: calc(50% - 50vw); width: 100vw; }
-html:not(.mobile) .world-vp { top: calc(50% - 50vh); height: 100vh; }
+.world-vp {
+  left: calc(50% - 50vw);
+  width: 100vw;
+}
+html:not(.mobile) .world-vp {
+  top: calc(50% - 50vh);
+  height: 100vh;
+}
 /* the monitor cover's character field (AsciiField): viewport-sized in the slot, so the clip gives it the glass and its cells stay screen-space */
-.field { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; will-change: opacity, filter; }
+.field {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  will-change: opacity, filter;
+}
 /* the Mic hero fills the 160% box (white beyond the mesh, as above the site's header); its 200vh mesh is mounted 60vh down so the
    white valley sits at the top of the glass at rest, and MicWorld slides it up 30vh by p=1 (the site's own framing) */
-.mic-hero { position: absolute; inset: -30%; overflow: hidden; background: #fff; }
-.mic-mesh { position: absolute; left: 18.75%; top: 37.5%; width: 62.5%; height: 125%; will-change: transform; }
-.mic-mesh.still * { animation-play-state: paused !important; }
-.mic-pill { text-decoration: none; }
-.mic-word { display: block; }
-.mic-cta { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4; font-size: 4rem; padding: .5rem 2.2rem; opacity: 0; pointer-events: none; transition: opacity .35s ease; }
-.mic-cta.on { opacity: 1; pointer-events: auto; }
-.mic-note { position: absolute; left: 50%; top: calc(50% + 4.6rem); transform: translateX(-50%); z-index: 4; margin: 0; white-space: nowrap; font: 500 17px/1.3 var(--display); color: #fff; text-shadow: 0 1px 14px rgba(24, 32, 140, .45); opacity: 0; transition: opacity .35s ease .12s; }
-.mic-note.on { opacity: 1; pointer-events: auto; }
-.mobile .mic-note { white-space: normal; width: 80vw; text-align: center; top: calc(50% + 4.2rem); }
-.weather { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }   /* the chimney plume and the birds, between the painting and the monitor's slot */
+.mic-hero {
+  position: absolute;
+  inset: -30%;
+  overflow: hidden;
+  background: #fff;
+}
+.mic-mesh {
+  position: absolute;
+  left: 18.75%;
+  top: 37.5%;
+  width: 62.5%;
+  height: 125%;
+  will-change: transform;
+}
+.mic-mesh.still * {
+  animation-play-state: paused !important;
+}
+.mic-pill {
+  text-decoration: none;
+}
+.mic-word {
+  display: block;
+}
+.mic-cta {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  font-size: 4rem;
+  padding: 0.5rem 2.2rem;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+.mic-cta.on {
+  opacity: 1;
+  pointer-events: auto;
+}
+.mic-note {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 4.6rem);
+  transform: translateX(-50%);
+  z-index: 4;
+  margin: 0;
+  white-space: nowrap;
+  font: 500 17px/1.3 var(--display);
+  color: #fff;
+  text-shadow: 0 1px 14px rgba(24, 32, 140, 0.45);
+  opacity: 0;
+  transition: opacity 0.35s ease 0.12s;
+}
+.mic-note.on {
+  opacity: 1;
+  pointer-events: auto;
+}
+.mobile .mic-note {
+  white-space: normal;
+  width: 80vw;
+  text-align: center;
+  top: calc(50% + 4.2rem);
+}
+.weather {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+} /* the chimney plume and the birds, between the painting and the monitor's slot */
 /* a dark line and a light one: the first shows on a bright screen, the second on a dark one */
-.scan { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,.08) 0 1px, rgba(255,255,255,.13) 1px 2px, transparent 2px 3px); }
+.scan {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.08) 0 1px,
+    rgba(255, 255, 255, 0.13) 1px 2px,
+    transparent 2px 3px
+  );
+}
 
 /* the pane: mapped onto the whole glass quad at every p (edge to edge; the slot's clip gives it the CRT corners). Its colours are
    on the layer inside, which drifts slowly on every computer while it is on. Default: the project's two colours in the dark. */
-.pane { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; pointer-events: none; will-change: transform, opacity, filter; background: #0a0a18; }
-.pane i { position: absolute; inset: -20%; animation: drift 9s ease-in-out infinite alternate paused;
-  background: radial-gradient(60% 65% at 86% 14%, color-mix(in srgb, var(--b) 85%, transparent), transparent), radial-gradient(55% 55% at 14% 92%, color-mix(in srgb, var(--a) 50%, transparent), transparent); }
-.pane[data-phase=on] i { animation-play-state: running; }
-@keyframes drift { from { transform: translate(-7%, 6%) rotate(-5deg); } to { transform: translate(7%, -6%) rotate(5deg); } }
-.pane.monitor { background: #05060f; } .pane.monitor i { display: none; }   /* its drift is the character field (AsciiField) */
-.pane.demo { background: rgba(240, 240, 255, .4); backdrop-filter: blur(10px) saturate(190%); -webkit-backdrop-filter: blur(10px) saturate(190%); }
-.pane.demo i {   /* the demo's palette (BASE_PALETTE in its fluid-background.js), strongest away from the words; its live fluid moves underneath */
-  background:
-    radial-gradient(48% 60% at 86% 14%, rgba(0, 214, 200, .95), transparent),
-    radial-gradient(50% 58% at 86% 72%, rgba(158, 128, 255, .95), transparent),
-    radial-gradient(60% 44% at 44% 94%, rgba(52, 208, 240, .95), transparent),
-    radial-gradient(42% 50% at 14% 14%, rgba(196, 164, 255, .8), transparent);
+.pane {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  overflow: hidden;
+  pointer-events: none;
+  will-change: transform, opacity, filter;
+  background: #0a0a18;
 }
-.mobile .pane.demo { background: #f1f0fb; backdrop-filter: none; -webkit-backdrop-filter: none; }   /* a phone does not blur a live page behind it: the same colours, painted */
+.pane i {
+  position: absolute;
+  inset: -20%;
+  animation: drift 9s ease-in-out infinite alternate paused;
+  background:
+    radial-gradient(60% 65% at 86% 14%, color-mix(in srgb, var(--b) 85%, transparent), transparent),
+    radial-gradient(55% 55% at 14% 92%, color-mix(in srgb, var(--a) 50%, transparent), transparent);
+}
+.pane[data-phase='on'] i {
+  animation-play-state: running;
+}
+@keyframes drift {
+  from {
+    transform: translate(-7%, 6%) rotate(-5deg);
+  }
+  to {
+    transform: translate(7%, -6%) rotate(5deg);
+  }
+}
+.pane.monitor {
+  background: #05060f;
+}
+.pane.monitor i {
+  display: none;
+} /* its drift is the character field (AsciiField) */
+.pane.demo {
+  background: rgba(240, 240, 255, 0.4);
+  backdrop-filter: blur(10px) saturate(190%);
+  -webkit-backdrop-filter: blur(10px) saturate(190%);
+}
+.pane.demo i {
+  /* the demo's palette (BASE_PALETTE in its fluid-background.js), strongest away from the words; its live fluid moves underneath */
+  background:
+    radial-gradient(48% 60% at 86% 14%, rgba(0, 214, 200, 0.95), transparent),
+    radial-gradient(50% 58% at 86% 72%, rgba(158, 128, 255, 0.95), transparent),
+    radial-gradient(60% 44% at 44% 94%, rgba(52, 208, 240, 0.95), transparent),
+    radial-gradient(42% 50% at 14% 14%, rgba(196, 164, 255, 0.8), transparent);
+}
+.mobile .pane.demo {
+  background: #f1f0fb;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+} /* a phone does not blur a live page behind it: the same colours, painted */
 /* the real hero in small, opaque: the glass at rest is too small a window on the full-size one. It hangs low, so the words are
    on its white, and rises to its place in the full-size hero behind it (--k: 0 → 1) as they fade; its drift ends there too. */
-.pane.mic { --low: .66; background: #fff; }
-.mobile .pane.mic { --low: .57; }   /* a tall window: its words end higher */
-.pane.mic i { inset: 0; background: url(/mic/hero.webp) 0 0 / 100% 100% no-repeat; animation-name: drift-mic; }
+.pane.mic {
+  --low: 0.66;
+  background: #fff;
+}
+.mobile .pane.mic {
+  --low: 0.57;
+} /* a tall window: its words end higher */
+.pane.mic i {
+  inset: 0;
+  background: url(/mic/hero.webp) 0 0 / 100% 100% no-repeat;
+  animation-name: drift-mic;
+}
 @keyframes drift-mic {
-  from { transform: translate(calc(-9% * (1 - var(--k, 0))), calc((var(--low) * 100% + 4%) * (1 - var(--k, 0)))) scaleX(calc(1 + .24 * (1 - var(--k, 0)))); }
-  to { transform: translate(calc(9% * (1 - var(--k, 0))), calc((var(--low) * 100% - 4%) * (1 - var(--k, 0)))) scaleX(calc(1 + .24 * (1 - var(--k, 0)))); }
+  from {
+    transform: translate(calc(-9% * (1 - var(--k, 0))), calc((var(--low) * 100% + 4%) * (1 - var(--k, 0))))
+      scaleX(calc(1 + 0.24 * (1 - var(--k, 0))));
+  }
+  to {
+    transform: translate(calc(9% * (1 - var(--k, 0))), calc((var(--low) * 100% - 4%) * (1 - var(--k, 0))))
+      scaleX(calc(1 + 0.24 * (1 - var(--k, 0))));
+  }
 }
 
 /* the cover: one left-aligned grid in the glass's own box (--W: its width, set by Desert.tsx), type in fractions of W, over the pane.
    It is laid out as it is up close (--z: 1): title, name, sentence, paragraph, hint. At rest (--z: 0) the title and the sentence are
    larger and the rest is not there; the zoom moves the same words from one to the other. --t: the sentence up close. */
 .cover {
-  --z: 0; --t: .056; --far: calc(1 - var(--z));
-  position: absolute; left: 0; top: 0; transform-origin: 0 0; box-sizing: border-box; pointer-events: none;
-  padding: calc(.09 * var(--W)) calc(.09 * var(--W)) calc(.06 * var(--W));   /* no will-change: the browser must draw the type again at each size, or the full-screen cover is an enlarged thumbnail */
-  display: flex; flex-direction: column; align-items: flex-start;   /* the hint is pushed to the bottom by margin, never pinned over the paragraph */
+  --z: 0;
+  --t: 0.056;
+  --far: calc(1 - var(--z));
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  box-sizing: border-box;
+  pointer-events: none;
+  padding: calc(0.09 * var(--W)) calc(0.09 * var(--W)) calc(0.06 * var(--W)); /* no will-change: the browser must draw the type again at each size, or the full-screen cover is an enlarged thumbnail */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start; /* the hint is pushed to the bottom by margin, never pinned over the paragraph */
 }
-.mobile .cover { --t: .064; }   /* a tall window has room below */
-.cv-mark, .cv-sub, .cv-hint { color: var(--a); }
-.cv-sub, .cv-tag { transform-origin: 0 0; white-space: nowrap; }
-.cv-sub { font: 700 calc(.05 * var(--W))/1 var(--sans); letter-spacing: -.03em; scale: calc(1 + 2 * var(--far)); }
-.cv-mark { margin-top: calc(.028 * var(--W)); font: 700 calc(.14 * var(--W))/1 var(--sans); letter-spacing: -.03em; opacity: calc((var(--z) - .72) * 3.6); }
-.cv-tag { margin-top: calc(.03 * var(--W)); width: max-content; max-width: calc(.82 * var(--t) / .108 * var(--W)); white-space: normal; font: 600 calc(var(--t) * var(--W))/1.08 var(--sans); letter-spacing: -.02em; color: #fff; text-wrap: balance;
-  scale: calc(1 + (.108 / var(--t) - 1) * var(--far)); translate: 0 calc(-.04 * var(--W) * var(--far)); }
-.cv-text { margin: calc(.03 * var(--W)) 0 0; max-width: min(calc(.78 * var(--W)), 34ch); font: 400 calc(.03 * var(--W))/1.45 'Inter', var(--sans); color: #b8c0e0; text-wrap: pretty; }
-.cv-hint { margin-top: auto; padding-top: calc(.03 * var(--W)); max-width: calc(.78 * var(--W)); font: 500 calc(.024 * var(--W))/1.3 var(--mono); letter-spacing: .04em; }
-.cv-text, .cv-hint { opacity: calc((var(--z) - .76) * 4.2); translate: 0 calc(.03 * var(--W) * var(--far)); }
+.mobile .cover {
+  --t: 0.064;
+} /* a tall window has room below */
+.cv-mark,
+.cv-sub,
+.cv-hint {
+  color: var(--a);
+}
+.cv-sub,
+.cv-tag {
+  transform-origin: 0 0;
+  white-space: nowrap;
+}
+.cv-sub {
+  font: 700 calc(0.05 * var(--W))/1 var(--sans);
+  letter-spacing: -0.03em;
+  scale: calc(1 + 2 * var(--far));
+}
+.cv-mark {
+  margin-top: calc(0.028 * var(--W));
+  font: 700 calc(0.14 * var(--W))/1 var(--sans);
+  letter-spacing: -0.03em;
+  opacity: calc((var(--z) - 0.72) * 3.6);
+}
+.cv-tag {
+  margin-top: calc(0.03 * var(--W));
+  width: max-content;
+  max-width: calc(0.82 * var(--t) / 0.108 * var(--W));
+  white-space: normal;
+  font: 600 calc(var(--t) * var(--W))/1.08 var(--sans);
+  letter-spacing: -0.02em;
+  color: #fff;
+  text-wrap: balance;
+  scale: calc(1 + (0.108 / var(--t) - 1) * var(--far));
+  translate: 0 calc(-0.04 * var(--W) * var(--far));
+}
+.cv-text {
+  margin: calc(0.03 * var(--W)) 0 0;
+  max-width: min(calc(0.78 * var(--W)), 34ch);
+  font:
+    400 calc(0.03 * var(--W))/1.45 'Inter',
+    var(--sans);
+  color: #b8c0e0;
+  text-wrap: pretty;
+}
+.cv-hint {
+  margin-top: auto;
+  padding-top: calc(0.03 * var(--W));
+  max-width: calc(0.78 * var(--W));
+  font: 500 calc(0.024 * var(--W))/1.3 var(--mono);
+  letter-spacing: 0.04em;
+}
+.cv-text,
+.cv-hint {
+  opacity: calc((var(--z) - 0.76) * 4.2);
+  translate: 0 calc(0.03 * var(--W) * var(--far));
+}
 /* monitor: cyan wordmark over the character field */
-.cover.monitor .cv-mark { color: #7ff3ff; }
-.cover.monitor .cv-sub, .cover.monitor .cv-hint { color: #8fdcff; }
+.cover.monitor .cv-mark {
+  color: #7ff3ff;
+}
+.cover.monitor .cv-sub,
+.cover.monitor .cv-hint {
+  color: #8fdcff;
+}
 /* demo: the demo's glass tokens — dark ink on the frosted white-lilac pane */
-.cover.demo .cv-mark, .cover.demo .cv-tag { color: #1a1a2e; }
-.cover.demo .cv-sub, .cover.demo .cv-hint { color: #4a2fd0; }
-.cover.demo .cv-text { color: #2b2b47; }
+.cover.demo .cv-mark,
+.cover.demo .cv-tag {
+  color: #1a1a2e;
+}
+.cover.demo .cv-sub,
+.cover.demo .cv-hint {
+  color: #4a2fd0;
+}
+.cover.demo .cv-text {
+  color: #2b2b47;
+}
 /* mic: blue and slate on the white of its hero */
-.cover.mic .cv-mark, .cover.mic .cv-sub, .cover.mic .cv-hint { color: #2563eb; }
-.cover.mic .cv-tag { color: #1e2a5e; }
-.cover.mic .cv-text { color: #475569; }
+.cover.mic .cv-mark,
+.cover.mic .cv-sub,
+.cover.mic .cv-hint {
+  color: #2563eb;
+}
+.cover.mic .cv-tag {
+  color: #1e2a5e;
+}
+.cover.mic .cv-text {
+  color: #475569;
+}
 
 /* an opened world: a full-screen in-app iframe; the pill rides above it */
-.site { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: var(--ground); z-index: 3; }
-.site.fade { opacity: 0; transition: opacity .5s ease; } .site.fade.live { opacity: 1; }
-.site.loading { background: linear-gradient(rgba(255,196,90,.18), rgba(255,196,90,.18)), #1a0f14; }   /* warm dim while an iframe loads */
-.site.page { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; background: #0a0a18; font: 400 18px/1.5 var(--display); }
-.site.page h2 { margin: 0; font: 700 clamp(56px, 10vw, 150px)/1 var(--sans); letter-spacing: -.035em; } .site.page p { margin: 1em 24px 0; }
-.site.missing { display: grid; place-items: center; font: 500 13px/1 var(--mono); color: rgba(255,255,255,.6); }
+.site {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: var(--ground);
+  z-index: 3;
+}
+.site.fade {
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+.site.fade.live {
+  opacity: 1;
+}
+.site.loading {
+  background: linear-gradient(rgba(255, 196, 90, 0.18), rgba(255, 196, 90, 0.18)), #1a0f14;
+} /* warm dim while an iframe loads */
+.site.page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: #0a0a18;
+  font: 400 18px/1.5 var(--display);
+}
+.site.page h2 {
+  margin: 0;
+  font: 700 clamp(56px, 10vw, 150px)/1 var(--sans);
+  letter-spacing: -0.035em;
+}
+.site.page p {
+  margin: 1em 24px 0;
+}
+.site.missing {
+  display: grid;
+  place-items: center;
+  font: 500 13px/1 var(--mono);
+  color: rgba(255, 255, 255, 0.6);
+}
 
 /* the focusable stand-in for a screen: keyboard only — the pointer is hit-tested against the projected quad, so it never eats a click */
-.hit { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; will-change: transform; }
-.hit:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+.hit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+  will-change: transform;
+}
+.hit:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 3px;
+}
 
 /* ---- the site's own controls (src/Chrome.tsx) ---- */
-.links { position: absolute; z-index: 2; top: calc(29px + var(--st)); right: calc(24px + env(safe-area-inset-right)); display: flex; gap: 8px; opacity: 0; transition: opacity .3s ease; }
-.links.on { opacity: 1; }
-.links .pill { background: rgba(5, 6, 12, .6); }   /* on the bright sky: dark, like Back */
-@media (hover: hover) { .links .pill:hover { background: #fff; } }
-.back { position: absolute; z-index: 2; left: calc(24px + env(safe-area-inset-left)); top: calc(24px + var(--st)); height: 44px; padding: 0 18px; border-radius: 999px; display: inline-flex; align-items: center; gap: 7px; background: rgba(5, 6, 12, .72); font: 500 15px/1 var(--display); opacity: 0; transition: opacity .3s ease, background .2s ease; }
-.back svg { width: 15px; height: 15px; }
-.back.on { opacity: 1; }
-@media (hover: hover) { .back:hover { background: #05060c; } }
+.links {
+  position: absolute;
+  z-index: 2;
+  top: calc(29px + var(--st));
+  right: calc(24px + env(safe-area-inset-right));
+  display: flex;
+  gap: 8px;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.links.on {
+  opacity: 1;
+}
+.links .pill {
+  background: rgba(5, 6, 12, 0.6);
+} /* on the bright sky: dark, like Back */
+@media (hover: hover) {
+  .links .pill:hover {
+    background: #fff;
+  }
+}
+.back {
+  position: absolute;
+  z-index: 2;
+  left: calc(24px + env(safe-area-inset-left));
+  top: calc(24px + var(--st));
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(5, 6, 12, 0.72);
+  font: 500 15px/1 var(--display);
+  opacity: 0;
+  transition:
+    opacity 0.3s ease,
+    background 0.2s ease;
+}
+.back svg {
+  width: 15px;
+  height: 15px;
+}
+.back.on {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .back:hover {
+    background: #05060c;
+  }
+}
 /* inside a project: Back and one link float on it. The pointer goes through the row between them */
-.bar { position: absolute; z-index: 5; inset: calc(20px + var(--st)) 16px auto; display: flex; justify-content: space-between; pointer-events: none; opacity: 0; transition: opacity .3s ease; }
-.bar.on { opacity: 1; }
-.bar .pill { height: 44px; box-sizing: border-box; padding: 0 15px; }
-.bar.on .pill { pointer-events: auto; }
-.bar .pill { background: rgba(9, 13, 20, .82); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); }
-.bar.light .pill { background: rgba(255, 255, 255, .72); color: #17152b; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .9), 0 2px 10px rgba(40, 30, 110, .1); }
-@media (hover: hover) { .bar .pill:hover { background: #fff; color: #0b0b12; } }
-a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; border-radius: 4px; }
-.debug { position: fixed; left: 8px; bottom: 8px; z-index: 99; padding: 4px 8px; font: 600 12px/1.4 var(--mono); color: #0f0; background: #000; pointer-events: none; }
+.bar {
+  position: absolute;
+  z-index: 5;
+  inset: calc(20px + var(--st)) 16px auto;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.bar.on {
+  opacity: 1;
+}
+.bar .pill {
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 15px;
+}
+.bar.on .pill {
+  pointer-events: auto;
+}
+.bar .pill {
+  background: rgba(9, 13, 20, 0.82);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+.bar.light .pill {
+  background: rgba(255, 255, 255, 0.72);
+  color: #17152b;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.9),
+    0 2px 10px rgba(40, 30, 110, 0.1);
+}
+@media (hover: hover) {
+  .bar .pill:hover {
+    background: #fff;
+    color: #0b0b12;
+  }
+}
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.debug {
+  position: fixed;
+  left: 8px;
+  bottom: 8px;
+  z-index: 99;
+  padding: 4px 8px;
+  font: 600 12px/1.4 var(--mono);
+  color: #0f0;
+  background: #000;
+  pointer-events: none;
+}
 
 /* ---- html.mobile: a coarse pointer in portrait (src/mobile.ts) — the desert is a carousel, one computer centred ---- */
-.mobile .h-name { top: calc(var(--st) + 8px); font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
-.mobile .h-one { bottom: calc(26px + var(--sb)); } .mobile .h-one > div { max-width: 86vw; }
-@media (max-height: 600px) { .mobile .dots { display: none; } .mobile .chev { bottom: calc(-5px + var(--sb)); } .mobile .h-one { bottom: calc(8px + var(--sb)); } }   /* a short phone: the text must clear the keyboard */
-.mobile .links { top: calc(8px + var(--st)); right: 16px; }
-.mobile .back { left: 16px; top: calc(8px + var(--st)); }
-.mobile .bar { inset: calc(14px + var(--st)) 8px auto; }
-.mobile .bar .pill, .mobile .back, .mobile .links.small .pill { box-sizing: border-box; width: 44px; height: 44px; padding: 0; justify-content: center; }   /* the picture alone */
-.mobile .bar .pill svg, .mobile .back svg, .mobile .links.small svg { width: 18px; height: 18px; margin: 0; }
-.mobile .bar .pill span, .mobile .back span, .mobile .links.small span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-/* a very wide window crops the sand away: the line would lie on a keyboard */
-@media (min-aspect-ratio: 19/10) { .h-one { bottom: calc(10px + var(--sb)); } }
-@media (min-aspect-ratio: 22/10) { .h-one p:not(.h-links) { display: none; } }
-/* the carousel chrome: the chevrons stand beside the links, clear of every screen and its text (the sides of a phone move the row too) */
-html { -webkit-tap-highlight-color: transparent; }   /* the whole scene is one button: the browser would tint the full page at each tap */
-.carousel { position: absolute; inset: 0; pointer-events: none; z-index: 2; will-change: opacity; }
-.chev {
-  position: absolute; bottom: calc(13px + var(--sb)); width: 60px; height: 60px; display: grid; place-items: center; pointer-events: auto;
-  font: 300 52px/1 var(--display); color: rgba(255,255,255,.7); text-shadow: 0 1px 10px rgba(0,0,0,.7); transition: color .3s ease;
+.mobile .h-name {
+  top: calc(var(--st) + 8px);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
-.chev.l { left: calc(50% - 50vw + 2px + env(safe-area-inset-left)); } .chev.r { right: calc(50% - 50vw + 2px + env(safe-area-inset-right)); }
-.chev.off { color: rgba(255,255,255,.16); pointer-events: none; }
-.dots { position: absolute; left: 50%; bottom: calc(8px + var(--sb)); transform: translateX(-50%); display: flex; gap: 8px; }
-.dots span { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.28); transition: background .3s ease; }
-.dots span.on { background: #fff; }
-.mobile .cv-text { font-size: calc(.047 * var(--W)); } .mobile .cv-hint { font-size: calc(.042 * var(--W)); }
+.mobile .h-one {
+  bottom: calc(26px + var(--sb));
+}
+.mobile .h-one > div {
+  max-width: 86vw;
+}
+@media (max-height: 600px) {
+  .mobile .dots {
+    display: none;
+  }
+  .mobile .chev {
+    bottom: calc(-5px + var(--sb));
+  }
+  .mobile .h-one {
+    bottom: calc(8px + var(--sb));
+  }
+} /* a short phone: the text must clear the keyboard */
+.mobile .links {
+  top: calc(8px + var(--st));
+  right: 16px;
+}
+.mobile .back {
+  left: 16px;
+  top: calc(8px + var(--st));
+}
+.mobile .bar {
+  inset: calc(14px + var(--st)) 8px auto;
+}
+.mobile .bar .pill,
+.mobile .back,
+.mobile .links.small .pill {
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+} /* the picture alone */
+.mobile .bar .pill svg,
+.mobile .back svg,
+.mobile .links.small svg {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.mobile .bar .pill span,
+.mobile .back span,
+.mobile .links.small span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+/* a very wide window crops the sand away: the line would lie on a keyboard */
+@media (min-aspect-ratio: 19/10) {
+  .h-one {
+    bottom: calc(10px + var(--sb));
+  }
+}
+@media (min-aspect-ratio: 22/10) {
+  .h-one p:not(.h-links) {
+    display: none;
+  }
+}
+/* the carousel chrome: the chevrons stand beside the links, clear of every screen and its text (the sides of a phone move the row too) */
+html {
+  -webkit-tap-highlight-color: transparent;
+} /* the whole scene is one button: the browser would tint the full page at each tap */
+.carousel {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  will-change: opacity;
+}
+.chev {
+  position: absolute;
+  bottom: calc(13px + var(--sb));
+  width: 60px;
+  height: 60px;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  font: 300 52px/1 var(--display);
+  color: rgba(255, 255, 255, 0.7);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7);
+  transition: color 0.3s ease;
+}
+.chev.l {
+  left: calc(50% - 50vw + 2px + env(safe-area-inset-left));
+}
+.chev.r {
+  right: calc(50% - 50vw + 2px + env(safe-area-inset-right));
+}
+.chev.off {
+  color: rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+}
+.dots {
+  position: absolute;
+  left: 50%;
+  bottom: calc(8px + var(--sb));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+}
+.dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.28);
+  transition: background 0.3s ease;
+}
+.dots span.on {
+  background: #fff;
+}
+.mobile .cv-text {
+  font-size: calc(0.047 * var(--W));
+}
+.mobile .cv-hint {
+  font-size: calc(0.042 * var(--W));
+}
 /* a screen that switches on: its words rise one after the other */
-.cover[data-phase=on] :is(.cv-sub, .cv-tag) { animation: rise .42s calc(var(--on) + 60ms) cubic-bezier(.2, .8, .2, 1) backwards; }
-.cover[data-phase=on] .cv-tag { animation-delay: calc(var(--on) + 140ms); }
-@keyframes rise { from { opacity: 0; transform: translateY(.4em); } }
-.reduced .pane i, .reduced .cover * { animation: none !important; }
+.cover[data-phase='on'] :is(.cv-sub, .cv-tag) {
+  animation: rise 0.42s calc(var(--on) + 60ms) cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.cover[data-phase='on'] .cv-tag {
+  animation-delay: calc(var(--on) + 140ms);
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.4em);
+  }
+}
+.reduced .pane i,
+.reduced .cover * {
+  animation: none !important;
+}
 
 /* a control answers the press itself, not the release */
-.pill, .back, .chev { scale: 1; }
-.links .pill, .bar .pill, .h-links .pill, .back, .chev { transition-property: scale, opacity, background, color; transition-duration: .25s; }
-.pill:active, .back:active { scale: .95; transition-duration: .08s; }
-.chev:active { scale: .85; color: #fff; transition-duration: .08s; }
+.pill,
+.back,
+.chev {
+  scale: 1;
+}
+.links .pill,
+.bar .pill,
+.h-links .pill,
+.back,
+.chev {
+  transition-property: scale, opacity, background, color;
+  transition-duration: 0.25s;
+}
+.pill:active,
+.back:active {
+  scale: 0.95;
+  transition-duration: 0.08s;
+}
+.chev:active {
+  scale: 0.85;
+  color: #fff;
+  transition-duration: 0.08s;
+}
 
 /* html.reduced: prefers-reduced-motion (src/reduced.ts) — static screens, click-to-enter */
-.reduced .desert-text *, .reduced .stage, .reduced .back, .reduced .links, .reduced .bar, .reduced .mic-cta, .reduced .mic-note { transition: none; }
-.reduced .glow-in { animation: none; }
+.reduced .desert-text *,
+.reduced .stage,
+.reduced .back,
+.reduced .links,
+.reduced .bar,
+.reduced .mic-cta,
+.reduced .mic-note {
+  transition: none;
+}
+.reduced .glow-in {
+  animation: none;
+}

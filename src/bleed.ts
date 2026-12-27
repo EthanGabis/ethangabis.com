@@ -6,12 +6,26 @@ import { MOBILE } from './mobile'
 const IOS = CSS.supports('-webkit-touch-callout', 'none')
 export const BLEED = { top: 0, bottom: 0 }
 
-const pin = () => { if (BLEED.top && Math.abs(scrollY - BLEED.top) > 0.5) scrollTo(0, BLEED.top) }
-function measure() { Object.assign(BLEED, window.page.bars(MOBILE)); pin() }   // the sizes themselves: index.html
+const pin = () => {
+  if (BLEED.top && Math.abs(scrollY - BLEED.top) > 0.5) scrollTo(0, BLEED.top)
+}
+function measure() {
+  Object.assign(BLEED, window.page.bars(MOBILE))
+  pin()
+} // the sizes themselves: index.html
 measure()
 if (IOS) {
   history.scrollRestoration = 'manual'
-  addEventListener('resize', measure); addEventListener('mobilechange', measure); addEventListener('load', pin); addEventListener('pageshow', pin)
+  addEventListener('resize', measure)
+  addEventListener('mobilechange', measure)
+  addEventListener('load', pin)
+  addEventListener('pageshow', pin)
   addEventListener('scroll', pin, { passive: true })
-  addEventListener('touchmove', e => { if (BLEED.top && e.cancelable) e.preventDefault() }, { passive: false })
+  addEventListener(
+    'touchmove',
+    e => {
+      if (BLEED.top && e.cancelable) e.preventDefault()
+    },
+    { passive: false },
+  )
 }

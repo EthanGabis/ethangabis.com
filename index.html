@@ -4,69 +4,238 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Ethan Gabis · Product designer and developer</title>
-    <meta name="description" content="Ethan Gabis designs and builds products end to end: Engram, a memory system for AI agents, and Mic, a Hebrew text-to-speech platform." />
+    <meta
+      name="description"
+      content="Ethan Gabis designs and builds products end to end: Engram, a memory system for AI agents, and Mic, a Hebrew text-to-speech platform."
+    />
     <link rel="canonical" href="https://ethangabis.com/" />
     <meta name="theme-color" content="#05060c" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://ethangabis.com/" />
     <meta property="og:title" content="Ethan Gabis · Product designer and developer" />
-    <meta property="og:description" content="Engram, a memory system for AI agents, and Mic, a Hebrew text-to-speech platform." />
+    <meta
+      property="og:description"
+      content="Engram, a memory system for AI agents, and Mic, a Hebrew text-to-speech platform."
+    />
     <meta property="og:image" content="https://ethangabis.com/og.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23E8262F'/%3E%3Cpath d='M10 8h12v4h-7.500v2.200H21v3.700h-6.500V20H22v4H10z' fill='%23fff'/%3E%3C/svg%3E" />
-    <link rel="preload" as="font" type="font/woff2" crossorigin href="./node_modules/@fontsource-variable/heebo/files/heebo-latin-wght-normal.woff2" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23E8262F'/%3E%3Cpath d='M10 8h12v4h-7.500v2.200H21v3.700h-6.500V20H22v4H10z' fill='%23fff'/%3E%3C/svg%3E"
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="./node_modules/@fontsource-variable/heebo/files/heebo-latin-wght-normal.woff2"
+    />
     <script>
       // The page's shape, needed before the first drawing: a phone or not, and how far the painting goes on behind an iPhone's bars.
       // src/mobile.ts and src/bleed.ts use the same two functions.
       window.page = {
-        mobile() { const f = new URLSearchParams(location.search).get('mobile'); return (f != null ? f === '1' : matchMedia('(pointer: coarse)').matches) && innerWidth < innerHeight },
+        mobile() {
+          const f = new URLSearchParams(location.search).get('mobile')
+          return (f != null ? f === '1' : matchMedia('(pointer: coarse)').matches) && innerWidth < innerHeight
+        },
         bars(mobile) {
-          const TOP = 64   // the tallest status bar (62 px); more than there is stays out of sight, less would show a gap
-          const bars = CSS.supports('-webkit-touch-callout', 'none') && mobile ? screen.height - innerHeight : 0, on = bars > 20 && bars < 300, s = document.documentElement
-          const top = on ? Math.min(TOP, bars) : 0, bottom = on ? bars - 20 : 0
-          s.classList.toggle('mobile', mobile); s.classList.toggle('bleed', on)
-          for (const [k, v] of [['--st', top], ['--sb', bottom], ['--vis', innerHeight]]) if (on) s.style.setProperty(k, `${v}px`); else s.style.removeProperty(k)
+          const TOP = 64 // the tallest status bar (62 px); more than there is stays out of sight, less would show a gap
+          const bars =
+              CSS.supports('-webkit-touch-callout', 'none') && mobile ? screen.height - innerHeight : 0,
+            on = bars > 20 && bars < 300,
+            s = document.documentElement
+          const top = on ? Math.min(TOP, bars) : 0,
+            bottom = on ? bars - 20 : 0
+          s.classList.toggle('mobile', mobile)
+          s.classList.toggle('bleed', on)
+          for (const [k, v] of [
+            ['--st', top],
+            ['--sb', bottom],
+            ['--vis', innerHeight],
+          ])
+            if (on) s.style.setProperty(k, `${v}px`)
+            else s.style.removeProperty(k)
           return { top, bottom }
         },
       }
       page.bars(page.mobile())
       // The page opens once, as one thing: when src/App.tsx says that the live scene and everything in it is up.
-      page.open = new Promise(res => { page.start = () => { const s = document.documentElement; s.classList.add('open'); setTimeout(() => s.classList.add('opened'), 800); res() } })
+      page.open = new Promise(res => {
+        page.start = () => {
+          const s = document.documentElement
+          s.classList.add('open')
+          setTimeout(() => s.classList.add('opened'), 800)
+          res()
+        }
+      })
     </script>
     <style>
       /* The opening: the whole page switches on like the machines' screens in the desert (.crt in src/index.css). While everything
          loads the tube is dark, with a thin line of light that breathes. Then the line flashes and the two black bars part, over
          the live scene, which springs back from a bent one (src/opening.ts). Only transforms and opacity move. */
-      html { background: #04050a; }
-      html { --tv: cubic-bezier(.2, .9, .25, 1); }
-      .tv { position: absolute; inset: 0; overflow: hidden; z-index: 9; pointer-events: none; }
-      .bleed .tv { inset: 0 0 auto; height: calc(var(--st) + var(--vis) + var(--sb)); }
-      .tv i { position: absolute; left: -1px; right: -1px; top: -1px; height: 50.6%; background: #04050a; transform-origin: 0 0; will-change: transform; }
-      .tv i + i { top: auto; bottom: -1px; transform-origin: 0 100%; }
-      .tv b { position: absolute; left: 0; right: 0; top: 50%; height: 3px; margin-top: -1.5px; background: linear-gradient(90deg, transparent, #eaf6ff 8%, #fff 50%, #eaf6ff 92%, transparent); box-shadow: 0 0 18px rgba(220, 240, 255, .9); transform: scaleX(.15); will-change: transform, opacity; animation: wait 1.6s ease-in-out infinite alternate; }
-      .open .tv i { transform: scaleY(0); transition: transform .5s .08s var(--tv); }
-      .open .tv b { opacity: 0; animation: flash .6s ease-out; }
-      .warp { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; }
-      .open .links { animation: pull .5s .08s var(--tv) backwards; }
-      .opened .tv { display: none; }
-      @keyframes wait { from { opacity: .35; transform: scaleX(.08); } to { opacity: .9; transform: scaleX(.22); } }
-      @keyframes pull { from { transform: translateY(-40px) scale(1.25, 1.8); } }
-      @keyframes flash { 0% { opacity: 1; transform: scaleX(.15); } 14% { opacity: 1; transform: scaleX(1); } 45% { opacity: .9; } 100% { opacity: 0; transform: scaleX(1); } }
-      @media (prefers-reduced-motion: reduce) { .tv b { animation: none; } .open .tv { display: none; } .open .links { transform: none; animation: none; } }
-      .plain { display: none; } .dead .tv { display: none; } .dead .plain { display: block; margin: 20vh auto; max-width: 30em; padding: 0 24px; font: 18px/1.6 Heebo, sans-serif; color: #fff; } .plain a { color: #9fd8ff; }
+      html {
+        background: #04050a;
+      }
+      html {
+        --tv: cubic-bezier(0.2, 0.9, 0.25, 1);
+      }
+      .tv {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        z-index: 9;
+        pointer-events: none;
+      }
+      .bleed .tv {
+        inset: 0 0 auto;
+        height: calc(var(--st) + var(--vis) + var(--sb));
+      }
+      .tv i {
+        position: absolute;
+        left: -1px;
+        right: -1px;
+        top: -1px;
+        height: 50.6%;
+        background: #04050a;
+        transform-origin: 0 0;
+        will-change: transform;
+      }
+      .tv i + i {
+        top: auto;
+        bottom: -1px;
+        transform-origin: 0 100%;
+      }
+      .tv b {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 50%;
+        height: 3px;
+        margin-top: -1.5px;
+        background: linear-gradient(90deg, transparent, #eaf6ff 8%, #fff 50%, #eaf6ff 92%, transparent);
+        box-shadow: 0 0 18px rgba(220, 240, 255, 0.9);
+        transform: scaleX(0.15);
+        will-change: transform, opacity;
+        animation: wait 1.6s ease-in-out infinite alternate;
+      }
+      .open .tv i {
+        transform: scaleY(0);
+        transition: transform 0.5s 0.08s var(--tv);
+      }
+      .open .tv b {
+        opacity: 0;
+        animation: flash 0.6s ease-out;
+      }
+      .warp {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+      .open .links {
+        animation: pull 0.5s 0.08s var(--tv) backwards;
+      }
+      .opened .tv {
+        display: none;
+      }
+      @keyframes wait {
+        from {
+          opacity: 0.35;
+          transform: scaleX(0.08);
+        }
+        to {
+          opacity: 0.9;
+          transform: scaleX(0.22);
+        }
+      }
+      @keyframes pull {
+        from {
+          transform: translateY(-40px) scale(1.25, 1.8);
+        }
+      }
+      @keyframes flash {
+        0% {
+          opacity: 1;
+          transform: scaleX(0.15);
+        }
+        14% {
+          opacity: 1;
+          transform: scaleX(1);
+        }
+        45% {
+          opacity: 0.9;
+        }
+        100% {
+          opacity: 0;
+          transform: scaleX(1);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .tv b {
+          animation: none;
+        }
+        .open .tv {
+          display: none;
+        }
+        .open .links {
+          transform: none;
+          animation: none;
+        }
+      }
+      .plain {
+        display: none;
+      }
+      .dead .tv {
+        display: none;
+      }
+      .dead .plain {
+        display: block;
+        margin: 20vh auto;
+        max-width: 30em;
+        padding: 0 24px;
+        font:
+          18px/1.6 Heebo,
+          sans-serif;
+        color: #fff;
+      }
+      .plain a {
+        color: #9fd8ff;
+      }
     </style>
   </head>
   <body>
     <div id="root"></div>
     <div class="tv" aria-hidden="true"><i></i><i></i><b></b></div>
-    <script>if (document.documentElement.classList.contains('bleed')) scrollTo(0, parseFloat(document.documentElement.style.getPropertyValue('--st')))
+    <script>
+      if (document.documentElement.classList.contains('bleed'))
+        scrollTo(0, parseFloat(document.documentElement.style.getPropertyValue('--st')))
       // a browser that cannot show the scene gets the words instead of a dark page
-      { const look = () => { if (!document.getElementById('root').children.length) document.documentElement.classList.add('dead') }
-        addEventListener('error', () => setTimeout(look, 200), true); addEventListener('load', () => setTimeout(look, 8000)) }
+      {
+        const look = () => {
+          if (!document.getElementById('root').children.length) document.documentElement.classList.add('dead')
+        }
+        addEventListener('error', () => setTimeout(look, 200), true)
+        addEventListener('load', () => setTimeout(look, 8000))
+      }
     </script>
-    <p class="plain">Ethan Gabis, product designer and developer. The projects: <a href="https://github.com/EthanGabis/ethans-engram">Engram on GitHub</a>, <a href="https://hebrew-tts.com">Mic</a>.</p>
+    <p class="plain">
+      Ethan Gabis, product designer and developer. The projects:
+      <a href="https://github.com/EthanGabis/ethans-engram">Engram on GitHub</a>,
+      <a href="https://hebrew-tts.com">Mic</a>.
+    </p>
     <noscript>
-      <style>.tv { display: none; } .plain { display: block !important; color: #fff; padding: 24px; }</style>
+      <style>
+        .tv {
+          display: none;
+        }
+        .plain {
+          display: block !important;
+          color: #fff;
+          padding: 24px;
+        }
+      </style>
     </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
