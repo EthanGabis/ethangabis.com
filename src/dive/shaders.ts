@@ -58,7 +58,7 @@ export function sceneFrag(L: DiveLayer[], lake: boolean, det: boolean, marks?: D
 precision highp float;
 // uPlanes: 0 shows the plate alone, 1 the planes
 uniform sampler2D uPlate, uLake, uName, uDet${L.map((_, i) => `, uL${i}`).join('')};
-uniform float uNameA, uNameBand, uNameY; uniform int uNameAt;${marks ? ' uniform float uNamePan; uniform vec4 uNameGrid; uniform vec2 uNameRow; uniform vec4 uNameNow;' : ''}   // the names' sheet: uNameGrid = first cell's left edge, cell width, columns, rows; uNameRow = its top row, 1 / its height; uNameNow = the stop whose name can change: its number, its cell in the sheet, how far it stands to the right and down
+uniform float uNameA, uNameBand, uNameY; uniform int uNameAt;${marks ? ' uniform float uNamePan; uniform vec4 uNameGrid; uniform vec2 uNameRow; uniform vec3 uNames[' + marks.stops + '];' : ''}   // the names' sheet: uNameGrid = first cell's left edge, cell width, columns, rows; uNameRow = its top row, 1 / its height; uNames = for each stop its cell in the sheet, and how far its name stands to the right and down
 uniform vec2  uRes; uniform vec4 uCov; uniform float uDpr, uImgAspect;   // uCov: the painting's box, px (x, y, w, h)
 uniform float uZ[${M}], uPre[${M}], uAmp[${M}], uPanL[${M}], uZp, uAmpP, uPanP, uMagP, uZoom, uMag, uFocusE, uPlateE, uPlanes;${L.map((l, i) => l.ground ? ` uniform vec4 uG${i};` : '').join('')}
 uniform vec2  uFocus, uPar; uniform float uTime;
@@ -141,12 +141,12 @@ void main() {
   ${marks ? `vec2 g = vec2((uvN.x - uNameGrid.x) / uNameGrid.y, (uvN.y - uNameY - uNameRow.x) * uNameRow.y), sheet = uNameGrid.zw; float cell = floor(g.x);
   vec2 gd = 1.0 / (size * uZ[0] * uDpr) * vec2(1.0 / uNameGrid.y, uNameRow.y) / sheet;
   vec4 nm = vec4(0.0);
-  if (uNameA > 0.0 && g.y > -0.1 && g.y < 1.6) {
-    vec2 at = vec2(g.x - cell, g.y); float own = cell;
-    vec2 q = vec2(g.x - uNameNow.x - uNameNow.z, g.y - uNameNow.w);
+  if (uNameA > 0.0 && g.y > -0.1 && g.y < 1.9) {
     #define WORD(c, v) textureGrad(uName, (vec2(mod(c, sheet.x), floor((c) / sheet.x)) + (v)) / sheet, vec2(gd.x, 0.0), vec2(0.0, gd.y))
-    if (cell >= 0.0 && cell < ${flt(marks.stops)} && cell != uNameNow.x && at.y > 0.0 && at.y < 1.0) nm = WORD(own, at);
-    if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) { vec4 w = WORD(uNameNow.y, q); nm = w + nm * (1.0 - w.a); }
+    for (int k = max(int(cell) - 1, 0); k <= min(int(cell) + 1, ${marks.stops - 1}); k++) {   // a name can stand a little into the next cell
+      vec2 q = vec2(g.x - float(k), g.y) - uNames[k].yz;
+      if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) { vec4 w = WORD(uNames[k].x, q); nm = w + nm * (1.0 - w.a); }
+    }
     nm *= uNameA;
   }`
   : `vec2 nuv = (uvN - vec2(0.0, uNameY)) * vec2(1.0, 1.0 / uNameBand); vec2 ndx = dFdx(nuv), ndy = dFdy(nuv);

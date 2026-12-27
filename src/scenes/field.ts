@@ -54,7 +54,10 @@ const base = (stop: number, dx: number) => {
   const x = 0.5 + FAR * (offset(stop) + dx)
   return Math.min(...[-0.1, -0.05, 0, 0.05, 0.1].map(d => ridge(x + d) + 0.012), ...SEATS.filter(s => s.stop === stop).map(s => s.top - 0.012))
 }
-const name = (stop: number, paint: Mark['paint']): Mark => ({ x: 0.5 + FAR * offset(stop), cap: PROJECTS[stop].cap ?? 0.069, baseline: base(stop, 0), paint })
+const name = (stop: number, paint: Mark['paint']): Mark => {   // sink: how far it goes down until the ground hides all of it
+  const x = 0.5 + FAR * offset(stop), cap = PROJECTS[stop].cap ?? 0.069, baseline = base(stop, 0)
+  return { x, cap, baseline, sink: Math.max(...[-0.1, -0.05, 0, 0.05, 0.1].map(d => ridge(x + d))) + 0.015 - (baseline - cap * 1.25), paint }
+}
 const OWN = SEATS.filter(s => s.c.mark)
 export const NAMES: Mark[] = [...PROJECTS.map((p, i) => name(i, nameOf(p))), ...OWN.map(s => name(s.stop, s.c.mark!))]   // one for each stop, then those in a computer's own style
 export const ownName = (id: string) => { const i = OWN.findIndex(s => s.id === id); return i < 0 ? -1 : PROJECTS.length + i }

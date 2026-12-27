@@ -161,7 +161,7 @@ export function Desert({ dive, active, lit, around, mobile, onState }: { dive: D
 
   // The row. It stands at one of `places`; `to` is where it is going. Steps come from the side zones, the chevrons and the arrow keys;
   // a finger holds the row itself (onSlide below), and a sideways wheel moves it by one.
-  const goal = useRef(0), named = useRef(0)   // named: the stop whose name can be changed
+  const goal = useRef(0), named = useRef(-1)   // named: the stop whose name wears the style of one of its computers
   const vis = () => innerWidth / (dive.engine.current?.coverWidth ?? innerWidth)
   const places = () => spotsOf(vis())
   const wide = () => !narrow(vis())   // more than one stop in view
@@ -189,13 +189,24 @@ export function Desert({ dive, active, lit, around, mobile, onState }: { dive: D
     }
     set(); addEventListener('resize', set); return () => removeEventListener('resize', set)
   }, [mobile, dive.shown]) // eslint-disable-line react-hooks/exhaustive-deps
-  // The name in the sky takes the style of one computer of its project: the one that is in the middle of a phone, or under the
-  // pointer. A pointer that only passes does not start it.
+  // A name comes up from behind the dunes when its computer arrives in the picture, and goes down when it leaves. It also takes the
+  // style of one computer of its project: the one in the middle of a phone, or under the pointer. A pointer that only passes does not start it.
+  const showNames = (now?: boolean) => {
+    const v = vis(), pan = panAt(places(), goal.current), mine = goal.current < 0 ? 0 : seat(st.current.target).stop
+    dive.engine.current?.showNames(i => narrow(v) ? i === mine : Math.abs(offset(i) - pan) < v / 2 + 0.02, now)
+  }
+  useEffect(() => { if (active) showNames() }, [active, row]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { showNames(true) }, [dive.shown]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!active) return
     const w = wide(), id = w ? hover : row.at < 0 ? null : places()[row.at]?.id, own = id ? ownName(id) : -1
-    if (id && own < 0 && !w) return   // on its way to another project: this one keeps what it has
-    const t = setTimeout(() => dive.engine.current?.setName(...(own < 0 ? [named.current, named.current] : [named.current = seat(id!).stop, own]) as [number, number]), w ? 90 : 0)
+    if (id && own < 0 && !w) return
+    const t = setTimeout(() => {
+      const e = dive.engine.current, was = named.current, stop = id ? seat(id).stop : -1; if (!e) return
+      if (was >= 0 && was !== stop) e.setName(was, was)   // back to the project's own
+      if (id) e.setName(stop, own < 0 ? stop : own)
+      named.current = id && own >= 0 ? stop : -1
+    }, w ? 90 : 0)
     return () => clearTimeout(t)
   }, [active, hover, row]) // eslint-disable-line react-hooks/exhaustive-deps
   // the text comes in with the zoom itself: it stands where the finger has brought it, forward or back
@@ -221,10 +232,10 @@ export function Desert({ dive, active, lit, around, mobile, onState }: { dive: D
     const home = panAt(places(), startOf(vis())), k = smooth(0.45, 1, p), xs = quad.map(q => warp(H, q)[0]), l = Math.max(xs[0], xs[3]), r = Math.min(xs[1], xs[2])
     const seen: [number, number] = k > 0 ? [clamp(-l / (r - l) - 0.06, 0, 1), clamp((innerWidth - l) / (r - l) + 0.06, 0, 1)] : [0, 1]
     e.approach(REDUCED ? 1 : smooth(0.48, 0.96, p), home + (left.current - home) * k, seen)
-    if (p < 0.48) e.setName(named.current, named.current, true)   // behind the dunes: the next time it comes up as the project's own
+    if (p < 0.48 && named.current >= 0) { e.setName(named.current, named.current, true); named.current = -1 }   // behind the dunes: the next time it comes up as the project's own
     if (p > 0) return
     dive.rest(); left.current = home   // back at the start: the first one is next again
-    const start = startOf(vis()); if (goal.current !== start) { goal.current = start; setRow(r => ({ ...r, at: start })) }
+    const start = startOf(vis()); if (goal.current !== start) { goal.current = start; setRow(r => ({ ...r, at: start })); showNames(true) }
     if (st.current.target !== HOME) { dive.setTarget(HOME); setTargetState(HOME) }
   }), [around.onFrame]) // eslint-disable-line react-hooks/exhaustive-deps
   // the one click path — pointer or Enter/Space on a focused screen. It only ever moves the same scroll progress the wheel
@@ -299,7 +310,7 @@ export function Desert({ dive, active, lit, around, mobile, onState }: { dive: D
       const soft = (x: number) => x * room * 0.55 / (room + 0.55 * x)
       const at = REDUCED ? grab.pan : raw < lo ? lo - soft(lo - raw) : raw > hi ? hi + soft(raw - hi) : raw
       if (phase !== 'end') return e.setPan(at)
-      const thrown = Math.abs(v) > FLICK ? -Math.sign(v) : Math.abs(dx) > innerWidth * 0.35 ? -Math.sign(dx) : 0
+      const thrown = Math.abs(v) > FLICK ? -Math.sign(v) : Math.abs(dx) > innerWidth * 0.12 ? -Math.sign(dx) : 0
       // a drag that turns back before it ends stays where it began
       const d = thrown && Math.sign(thrown) === -Math.sign(dx) ? thrown : 0, i = after(grab.i, d); grab = null
       moveTo(i, raw < lo || raw > hi ? 0 : clamp(-v / w, -4, 4))

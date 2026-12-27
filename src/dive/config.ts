@@ -16,7 +16,7 @@ export interface DiveLayer {
 // a figure cut from a plane's picture (box) and set down again: its point `from` stands at `to`, k times its size
 export type Stamp = { box: [number, number, number, number]; from: [number, number]; to: [number, number]; k: number }
 // a name in the sky: its middle, baseline and capital height as fractions of the painting, and how it is painted (px)
-export type Mark = { x: number; baseline: number; cap: number; paint: (x: CanvasRenderingContext2D, cap: number, cx: number, y: number) => void }
+export type Mark = { x: number; baseline: number; cap: number; sink: number; paint: (x: CanvasRenderingContext2D, cap: number, cx: number, y: number) => void }
 
 export interface DiveConfig {
   layers: DiveLayer[]

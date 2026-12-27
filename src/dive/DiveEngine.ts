@@ -18,6 +18,7 @@ const OVERSCAN = 1.015, PARALLAX = 0.008, MAX_LAYERS = 8
 const NAME_END = 0.527
 const AMP: Partial<Record<LayerKind, number>> = { sky: 0.10, mtn: 0.25, mid: 0.55 } // default cursor parallax amplitude per kind (fraction of the front's)
 const PAN_K = 13   // 1/s: the sideways glide from computer to computer (about half a second)
+const SINK = 170   // ms: a name goes down in this time, and one that arrives waits as long, so that the two take turns
 const RISE = 0.15   // how far below its place a name (cfg.marks) starts, behind the ground: a fraction of the painting's height
 const HOLE = { px: 28, k: 0.08 }   // the glass hides the painting: nothing is drawn there, up to this far inside its edge (px: past the blur's reach; k: of its size, past its round corners)
 const UNIT = { lake: 1, plate: 2, det: 3, name: 4, layer0: 5 } // texture units (0 = the scene FBO)
@@ -68,12 +69,12 @@ export class DiveEngine {
     this.pk = L.map(l => l.pan ?? 1)
     const mid = L.findIndex(l => l.kind === 'mid'); this.plateAt = cfg.plateLayer ?? (mid >= 0 ? mid : N - 1)
     this.zArr = new Float32Array(N); this.panArr = new Float32Array(N)
-    const nt = cfg.nameTexture; if (cfg.marks) { this.nameAt = 1; const w = cfg.marks.words; this.strip = [Math.min(...w.map(w => w.baseline - w.cap * 1.5)), Math.max(...w.map(w => w.baseline + w.cap * 0.55)) + 0.03] }
+    const nt = cfg.nameTexture; if (cfg.marks) { this.nameAt = 1; this.words = Array.from({ length: cfg.marks.stops }, (_, i) => ({ cell: i, want: i, show: true, dip: false, up: 1, wait: 0 })); const w = cfg.marks.words; this.strip = [Math.min(...w.map(w => w.baseline - w.cap * 1.5)), Math.max(...w.map(w => w.baseline + w.cap * 0.55)) + 0.03] }
     if (nt) { this.nameAt = Math.min(nt.behindLayerIndex, N); this.nameBand = this.band0 = nt.baseline + nt.cap * (0.3 + (nt.sub ? nt.sub.gap + nt.sub.cap * 1.5 : 0)) }   // baseline + descender + the subtitle block
     this.targets = cfg.targets.map(t => { const [w, h] = t.coverSize ?? [1, 1], layer = t.layer ?? N - 1; return { ...t, off: false, layer, amp: this.amp[layer], pk: this.pk[layer], matrix: '', clip: 'none', coverMatrix: '', paneMatrix: '', coverSrc: basisToPoints([[0, 0], [w, 0], [w, h], [0, h]]), coverRect: [], R: [], Rsrc: I3, slot: [1, 1] } })
     this.focus = this.targets.find(t => t.id === cfg.focusTargetId) ?? this.targets[0]
 
-    this.S = this.program(sceneFrag(L, !!cfg.lake, !!cfg.detail, cfg.marks), ['uPlate', 'uLake', 'uName', 'uDet', ...L.map((_, i) => `uL${i}`), ...L.flatMap((l, i) => l.ground ? [`uG${i}`] : []), 'uNameA', 'uNameBand', 'uNameY', 'uNameAt', 'uNamePan', 'uNameGrid', 'uNameRow', 'uNameNow', 'uRes', 'uCov', 'uDpr', 'uImgAspect', 'uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP', 'uZoom', 'uMag', 'uFocusE', 'uPlateE', 'uPlanes', 'uFocus', 'uPar', 'uTime', 'uDetRect', 'uDetW', 'uDetScale', 'uBezel', 'uDof', 'uMoon', 'uHorizon', 'uHole'])
+    this.S = this.program(sceneFrag(L, !!cfg.lake, !!cfg.detail, cfg.marks), ['uPlate', 'uLake', 'uName', 'uDet', ...L.map((_, i) => `uL${i}`), ...L.flatMap((l, i) => l.ground ? [`uG${i}`] : []), 'uNameA', 'uNameBand', 'uNameY', 'uNameAt', 'uNamePan', 'uNameGrid', 'uNameRow', 'uNames', 'uRes', 'uCov', 'uDpr', 'uImgAspect', 'uZ', 'uPre', 'uAmp', 'uPanL', 'uZp', 'uAmpP', 'uPanP', 'uMagP', 'uZoom', 'uMag', 'uFocusE', 'uPlateE', 'uPlanes', 'uFocus', 'uPar', 'uTime', 'uDetRect', 'uDetW', 'uDetScale', 'uBezel', 'uDof', 'uMoon', 'uHorizon', 'uHole'])
     this.P = this.program(postFrag(cfg.lite ? 8 : 16), ['uScene', 'uRes', 'uDpr', 'uFpx', 'uDof', 'uTime', 'uFade', 'uHinv', 'uHole'])
     const vbo = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
@@ -229,21 +230,30 @@ export class DiveEngine {
     const gl = this.gl; gl.useProgram(this.S.prog!); gl.uniform4f(this.S.uNameGrid, m.words[0].x - cell / 2, cell, cols, rows); gl.uniform2f(this.S.uNameRow, y0, 1 / (y1 - y0))
     this.upload(UNIT.name, c, this.gl.RGBA); this.dirty = true; this.seen = [0, 1]; this.wake()
   }
-  // The name of one stop can change to another word of the sheet: it goes down behind the ground, and the other one comes up.
-  // It can change its mind on the way.
-  private word = { stop: 0, cell: 0, want: 0, up: 1, at: 0 }
-  setName(stop: number, cell: number, now = this.reduced) {
-    const w = this.word
-    if (stop !== w.stop) { w.stop = stop; w.cell = w.want = stop; w.up = 1 }
-    if (w.want === cell && !(now && w.up < 1)) return
-    w.want = cell; w.at = performance.now(); if (now) { w.cell = cell; w.up = 1 }
-    this.dirty = true; this.wake()
+  // Every name can go down behind the ground and come up again: when its stop leaves or arrives (showNames), and to change to
+  // another word of the sheet (setName). It can change its mind on the way.
+  private words: { cell: number; want: number; show: boolean; dip: boolean; up: number; wait: number }[] = []; private wordsAt = 0
+  private moveWords(now: boolean) {
+    if (now) for (const w of this.words) { w.cell = w.want; w.dip = false; w.up = w.show ? 1 : 0 }
+    this.dirty = true; this.wordsAt = performance.now(); this.wake()
   }
-  private turnName(now: number) {   // true while it moves
-    const w = this.word, dt = Math.min(Math.max(now - w.at, 0), 50); w.at = now
-    if (w.cell !== w.want) { w.up = Math.max(0, w.up - dt / 170); if (!w.up) w.cell = w.want; return true }
-    if (w.up < 1) { w.up = Math.min(1, w.up + dt / 380); return true }
-    return false
+  setName(stop: number, cell: number, now = this.reduced) {   // the word it already has: it only goes down and comes up
+    const w = this.words[stop]; if (!w) return
+    if (w.want === cell && !now) w.dip = w.up === 1; else w.want = cell
+    this.moveWords(now)
+  }
+  showNames(on: (stop: number) => boolean, now = this.reduced) {
+    this.words.forEach((w, i) => { const show = on(i); if (show && !w.show) w.wait = SINK; w.show = show })
+    this.moveWords(now)
+  }
+  private turnNames(now: number) {   // true while one of them moves
+    const dt = Math.min(Math.max(now - this.wordsAt, 0), 50); this.wordsAt = now; let moves = false
+    for (const w of this.words) {
+      if (w.up > 0 && (!w.show || w.dip || w.cell !== w.want)) { w.up = Math.max(0, w.up - dt / SINK); w.wait = 0; moves = true }
+      else if (w.show && w.up < 1) { if (w.wait > 0) w.wait -= dt; else w.up = Math.min(1, w.up + dt / 380); moves = true }
+      if (!w.up) { w.cell = w.want; w.dip = false }
+    }
+    return moves
   }
   // px from the pen to the ink of a line's first letter, read from the drawn letter: Safari's actualBoundingBoxLeft is 0 for any
   // letter that starts to the right of the pen
@@ -513,8 +523,9 @@ export class DiveEngine {
       gl.uniform1f(S.uDof, dof)
       gl.uniform1f(S.uDetW, this.det ? smooth(0.35, 0.6, p) : 0); gl.uniform1f(S.uNameA, nameA); gl.uniform1f(S.uNameY, (1 - this.rise) * RISE)
       if (cfg.marks) {
-        const w = this.word, m = cfg.marks, [dx, dy] = m.follow(w.stop, this.pan, vw / cov.dw), up = 1 - (1 - w.up) ** 3
-        gl.uniform1f(S.uNamePan, this.pan * m.pan); gl.uniform4f(S.uNameNow, w.stop, w.cell, dx / (m.gap * m.pan), (dy + (1 - up) * RISE) / (this.strip[1] - this.strip[0]))
+        const m = cfg.marks, at = new Float32Array(m.stops * 3), deep = (i: number) => Math.max(RISE, m.words[i].sink)
+        this.words.forEach((w, i) => { const [dx, dy] = m.follow(i, this.pan, vw / cov.dw); at.set([w.cell, dx / (m.gap * m.pan), (dy + (1 - w.up) ** 3 * deep(i) + (1 - this.rise) * (deep(i) - RISE)) / (this.strip[1] - this.strip[0])], i * 3) })
+        gl.uniform1f(S.uNamePan, this.pan * m.pan); gl.uniform3fv(S.uNames, at)
       }
       if (!this.active && p === 0 && this.L.length && cfg.marks) {
         // the rest of the picture is still in the buffer from the last full draw
@@ -558,7 +569,7 @@ export class DiveEngine {
     const info: FrameInfo = { p, zoom, H, s, targetId: this.focus.id, quad, cover: area(clipRect(T, vw, vh)) / (vw * vh) }
     for (const cb of this.cbs) cb(info)
 
-    const turning = !!cfg.marks && this.turnName(now)
+    const turning = !!cfg.marks && this.turnNames(now)
     const still = !turning && Math.abs(this.targetP - p) < 1e-4 && Math.hypot(parTarget[0] - par[0], parTarget[1] - par[1]) < 1e-4 && this.panTo == null
     return still && this.texReady
   }
