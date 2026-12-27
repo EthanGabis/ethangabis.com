@@ -8,10 +8,10 @@ export type Level = 'meadow' | 'desert'
 
 // Every number the feel depends on, in one place.
 export const MOTION = {
-  travel: 900,       // px of trackpad or finger travel for a full dive (p 0 → 1)
-  spring: 6.5,       // 1/s — the critically damped glide onto a stop (a full dive ≈ 1 s), starting at the hand's speed
-  notch: 0.9,        // progress per second that one more mouse notch adds to the glide
-  vmax: 2.6,         // progress per second, max
+  travel: 1300,       // px of trackpad or finger travel for a full dive (p 0 → 1)
+  spring: 3.8,       // 1/s — the critically damped glide onto a stop (a full dive ≈ 2 s), starting at the hand's speed
+  notch: 0.35,        // progress per second that one more mouse notch adds to the glide
+  vmax: 1.3,         // progress per second, max
   commit: 0.1,       // the share of the way to the next stop after which letting go goes on; before it, it goes back
   quiet: 45,         // ms without a wheel event: the hand is off
   gap: 160,          // ms without a wheel event: the next one starts a new gesture
@@ -19,7 +19,7 @@ export const MOTION = {
   spin: 900,         // ms a stop holds against a mouse wheel that never pauses
   near: 0.06,        // this close to its stop, a glide lets a new gesture carry on past it
   dtMax: 0.05,       // s — a dropped frame must not teleport p
-  click: [900, 1600] as [number, number], // a click tween's duration, by distance
+  click: [1200, 2200] as [number, number], // a click tween's duration, by distance
   keyStep: 0.25,     // ↓/↑/Space/PageDn
 }
 

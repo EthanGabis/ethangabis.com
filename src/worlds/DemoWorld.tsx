@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { relayEsc, useIframe, type Feed } from './shared'
+import { keepRoom, relayEsc, useIframe, type Feed } from './shared'
 
 const START_MS = 800    // enough to build its shaders, before the desert is open
 const SPILL_MS = 4000   // the fluid pours its first colors, and then the picture behind the pane can hold still
@@ -9,6 +9,7 @@ type DemoHooks = { reveal(): void; unreveal(): void; pause(on: boolean): void }
 // the way back. It mounts early and stays. `awake`: the desert is open, so the fluid shows on the small screen; `on`: this is the dive's target.
 export function DemoWorld({ onFrame, mount, awake, on }: { onFrame: Feed; mount: boolean; awake: boolean; on: boolean }) {
   const { ref, ok } = useIframe('/demo/index.html')
+  useEffect(() => { const on = () => keepRoom(ref.current?.contentWindow); addEventListener('mobilechange', on); return () => removeEventListener('mobilechange', on) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const shown = useRef(false)
   const hooks = () => (ref.current?.contentWindow as (Window & { __demo?: DemoHooks }) | null | undefined)?.__demo
   const [loaded, setLoaded] = useState(false), spilled = useRef(false)
@@ -26,5 +27,5 @@ export function DemoWorld({ onFrame, mount, awake, on }: { onFrame: Feed; mount:
   }), [onFrame]) // eslint-disable-line react-hooks/exhaustive-deps
   if (ok === false) return <div className="site missing">The demo did not load.</div>
   if (!mount || !ok) return <div className="site loading" />
-  return <iframe ref={ref} className="site" src="/demo/index.html?bare=1" title="Engram demo" onLoad={ev => { relayEsc(ev); setLoaded(true) }} />
+  return <iframe ref={ref} className="site" src="/demo/index.html?bare=1" title="Engram demo" onLoad={ev => { relayEsc(ev); keepRoom(ref.current?.contentWindow); setLoaded(true) }} />
 }

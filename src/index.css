@@ -6,7 +6,6 @@
 /* Single committed dark look: the photos are the light; the page is the dark around them. */
 :root {
   --ground: #05060c;
-  --bar: 48px;
   --cyan: #1efcff;
   --ink: #ffffff;
   --sans: 'Instrument Sans', 'Helvetica Neue', Arial, sans-serif;
@@ -147,7 +146,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .cover.s3 .cv-hint { color: rgba(248, 250, 255, .8); }
 
 /* an opened world: a full-screen in-app iframe; the pill rides above it */
-.site { position: absolute; inset: var(--bar) 0 0; width: 100%; height: calc(100% - var(--bar)); border: 0; display: block; background: var(--ground); z-index: 3; }
+.site { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: var(--ground); z-index: 3; }
 .site.fade { opacity: 0; transition: opacity .5s ease; } .site.fade.live { opacity: 1; }
 .site.loading { background: linear-gradient(rgba(255,196,90,.18), rgba(255,196,90,.18)), #1a0f14; }   /* warm dim while an iframe loads */
 .site.missing { display: grid; place-items: center; font: 500 13px/1 var(--mono); color: rgba(255,255,255,.6); }
@@ -161,16 +160,18 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .links.on { opacity: 1; }
 .links .pill { background: rgba(5, 6, 12, .6); }   /* on the bright sky: dark, like Back */
 .links .pill:hover { background: #fff; }
-.back { position: absolute; z-index: 2; left: calc(28px + env(safe-area-inset-left)); bottom: calc(28px + env(safe-area-inset-bottom)); padding: 11px 18px; border-radius: 999px; background: rgba(5, 6, 12, .72); font: 500 15px/1 var(--display); opacity: 0; transition: opacity .3s ease, background .2s ease; }
+.back { position: absolute; z-index: 2; left: calc(28px + env(safe-area-inset-left)); bottom: calc(28px + env(safe-area-inset-bottom)); padding: 11px 18px; border-radius: 999px; display: inline-flex; align-items: center; gap: 7px; background: rgba(5, 6, 12, .72); font: 500 15px/1 var(--display); opacity: 0; transition: opacity .3s ease, background .2s ease; }
+.back svg { width: 15px; height: 15px; }
 .back.on { opacity: 1; }
 .back:hover { background: #05060c; }
-.bar { position: absolute; z-index: 5; inset: 0 0 auto; height: var(--bar); box-sizing: border-box; display: flex; align-items: center; gap: 20px; padding: 0 20px; background: var(--ground); font: 500 15px/1 var(--display); opacity: 0; transition: opacity .3s ease; }
+/* inside a project: Back and one link float on it. The pointer goes through the row between them */
+.bar { position: absolute; z-index: 5; inset: calc(20px + env(safe-area-inset-top)) 16px auto; display: flex; justify-content: space-between; pointer-events: none; opacity: 0; transition: opacity .3s ease; }
 .bar.on { opacity: 1; }
-.bar p { flex: 1; margin: 0; display: flex; gap: .7em; justify-content: center; min-width: 0; white-space: nowrap; }
-.bar b { font-weight: 600; }
-.bar span:not([aria-hidden]) { color: rgba(255, 255, 255, .66); overflow: hidden; text-overflow: ellipsis; }
-.bar button { padding: 12px 0; color: #fff; white-space: nowrap; }
-.bar button:hover { text-decoration: underline; text-underline-offset: .3em; }
+.bar .pill { height: 40px; box-sizing: border-box; padding: 0 15px; }
+.bar.on .pill { pointer-events: auto; }
+.bar.monitor .pill { background: rgba(9, 13, 20, .82); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); }
+.bar.demo .pill, .bar.mic .pill { background: rgba(255, 255, 255, .72); color: #17152b; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .9), 0 2px 10px rgba(40, 30, 110, .1); }
+.bar .pill:hover { background: #fff; color: #0b0b12; }
 a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; border-radius: 4px; }
 .debug { position: fixed; left: 8px; bottom: 8px; z-index: 99; padding: 4px 8px; font: 600 12px/1.4 var(--mono); color: #0f0; background: #000; pointer-events: none; }
 
@@ -183,7 +184,10 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-
 .mobile .h-list span { display: none; }   /* the details stay for the wider screens: the sky here is short */
 .mobile .links { top: calc(14px + env(safe-area-inset-top)); right: 20px; }
 .mobile .back { left: 50%; transform: translateX(-50%); }
-.mobile .bar p span { display: none; }
+.mobile .bar { inset: calc(14px + env(safe-area-inset-top)) 8px auto; }
+.mobile .bar .pill { width: 44px; height: 44px; padding: 0; justify-content: center; }   /* the picture alone */
+.mobile .bar .pill svg { width: 18px; height: 18px; margin: 0; }
+.mobile .bar .pill span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 /* the carousel chrome: chevrons at a fixed height level with the computers (the crop is by height, so 65% is the screens'
    row on any portrait phone — they never jump between machines), dots above the pill; all fade with the dive */
 .carousel { position: absolute; inset: 0; pointer-events: none; z-index: 2; }

@@ -3,7 +3,7 @@ import { configUrls } from './dive/images'
 import { useDive } from './dive/useDive'
 import { Meadow, MEADOW } from './scenes/Meadow'
 import { Desert, DESERT, WORLD_NAME, type ScreenId } from './scenes/Desert'
-import { Links, ProjectBar } from './Chrome'
+import { Left, Links, ProjectBar } from './Chrome'
 import { Debug, DEBUG } from './debug'
 import { MOBILE } from './mobile'
 import { scroll } from './scroll'
@@ -70,7 +70,7 @@ export default function App() {
       {DEBUG && <Debug meadow={meadow} desert={desert} />}
       <Meadow dive={meadow} mobile={mobile} screen={<Desert dive={desert} active={scene === 'desert'} mobile={mobile} onState={setDs} />} />
       <Links on={scene === 'meadow' ? meadow.p < 0.1 : desert.p < 0.1} onProjects={scene === 'meadow' ? () => scroll.tween(1) : undefined} />
-      <button className={`back ${scene === 'desert' && !ds.arrived ? 'on' : ''}`} inert={scene !== 'desert' || ds.arrived} onClick={back}>← Back</button>
+      <button className={`back ${scene === 'desert' && !ds.arrived ? 'on' : ''}`} inert={scene !== 'desert' || ds.arrived} onClick={back}><Left />Back</button>
       <ProjectBar project={ds.arrived ? WORLD_NAME[ds.target] : null} onBack={back} />
     </div>
   )

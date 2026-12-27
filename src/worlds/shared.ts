@@ -1,3 +1,4 @@
+import { MOBILE } from '../mobile'
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
 
 export const ARRIVE = 0.995              // p at which the site owns the viewport and the pointer
@@ -31,3 +32,9 @@ const hookEsc = (w: Window) => {
   } catch { /* cross-origin frame: no relay */ }
 }
 export const relayEsc = ({ currentTarget }: SyntheticEvent<HTMLIFrameElement>) => { if (currentTarget.contentWindow) hookEsc(currentTarget.contentWindow) }
+
+// The room a project keeps in its top row for the site's two buttons (.bar in index.css); both projects read these.
+const INSETS = { wide: { left: 98, right: 112, top: 68 }, narrow: { left: 50, right: 50, top: 64 } }
+export function keepRoom(w: Window | null | undefined) {
+  try { for (const [side, px] of Object.entries(INSETS[MOBILE ? 'narrow' : 'wide'])) w?.document.documentElement.style.setProperty(`--embed-${side}`, `${px}px`) } catch { /* cross-origin frame */ }
+}
