@@ -76,10 +76,10 @@ export const DESERT: DiveConfig = {
 }
 
 // The covers: wordmark row, tagline (≤ 2 lines), paragraph (≤ 3 lines at 34ch), hint — one left-aligned grid (index.css .cover).
-// The machines wake one at a time, left to right — and switch off in the reverse order, so the sequence reads as one
-// movement down the row and back. `backwards`/`forwards` fills hold each screen in its previous state until its turn.
-const CRT_ON: Record<ScreenId, string> = { S1: '0ms', S2: '240ms', S3: '480ms' }
-const CRT_OFF: Record<ScreenId, string> = { S1: '480ms', S2: '240ms', S3: '0ms' }
+// The machines wake together, with a slight ripple left to right, and switch off with the same ripple the other way.
+// `backwards`/`forwards` fills hold each screen in its previous state until its turn.
+const CRT_ON: Record<ScreenId, string> = { S1: '0ms', S2: '60ms', S3: '120ms' }   // far shorter than the opening itself (340 ms): one event with a ripple, not three
+const CRT_OFF: Record<ScreenId, string> = { S1: '120ms', S2: '60ms', S3: '0ms' }
 type Cover = { logo: ReactNode; tag: string; text: string; hint: string; tap: string }
 const engram = (part: string) => <><div className="cv-mark">Engram</div><div className="cv-sub">{part}</div></>
 const COVERS: Record<ScreenId, Cover> = {
