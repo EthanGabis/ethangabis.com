@@ -39,12 +39,12 @@ export const MEADOW: DiveConfig = {
 }
 // The landing. `screen` is what lives on the monitor glass — the House scene, so p=1 here IS the house at p=0.
 // Clicking the projected glass is the scroll's twin: it tweens the same progress, so the handoff at p≥0.995 is unchanged.
-export function Meadow({ dive, screen, mobile }: { dive: Dive; screen: ReactNode; mobile: boolean }) {
+export function Meadow({ dive, screen, mobile, on }: { dive: Dive; screen: ReactNode; mobile: boolean; on: boolean }) {
   const hint = useRef<HTMLDivElement>(null), glass = useRef<HTMLDivElement>(null), box = useRef<HTMLButtonElement>(null)
   const [hover, setHover] = useState(false)
   const hov = useRef(hover); hov.current = hover
   const press = useRef(0)   // mousedown feedback: 60 ms of extra sheen, so a click reads before the dive starts
-  const enter = () => { if (scroll.level === 'meadow') scroll.tween(1) }
+  const enter = () => { if (scroll.level !== 'desert') scroll.tween(1) }
   useEffect(() => { dive.engine.current?.setPan(mobile ? PAN : 0) }, [mobile]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => dive.onFrame(({ p }) => {
@@ -59,14 +59,14 @@ export function Meadow({ dive, screen, mobile }: { dive: Dive; screen: ReactNode
     const on = (x: number, y: number) => scroll.level === 'meadow' && !!dive.engine.current && inQuad(dive.engine.current.projectQuad('monitor'), x, y, 6)
     const onMove = (e: PointerEvent) => { const h = !MOBILE && on(e.clientX, e.clientY + BLEED.top); if (h !== hov.current) setHover(h) }   // no hover under a finger
     // a click (or tap) ANYWHERE on the meadow dives in — not only the glass; the crumb/pills keep their own clicks
-    const onClick = (e: MouseEvent) => { if (e.detail && scroll.level === 'meadow' && !(e.target as HTMLElement).closest?.('button, a')) enter() }
+    const onClick = (e: MouseEvent) => { if (e.detail && scroll.level !== 'desert' && !(e.target as HTMLElement).closest?.('button, a')) enter() }
     const onDown = (e: PointerEvent) => { if (on(e.clientX, e.clientY + BLEED.top)) press.current = performance.now() + 60 }
     addEventListener('pointermove', onMove, { passive: true }); addEventListener('pointerdown', onDown, { passive: true }); addEventListener('click', onClick)
     return () => { removeEventListener('pointermove', onMove); removeEventListener('pointerdown', onDown); removeEventListener('click', onClick) }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <DiveScene dive={dive} style={{ cursor: 'pointer' }} before={<ChimneySmoke dive={dive} />} overlays={[{ id: 'monitor', node: <>{screen}<div className="glass" ref={glass} /></> }]}>
+    <DiveScene dive={dive} on={on} style={{ cursor: 'pointer' }} before={<ChimneySmoke dive={dive} />} overlays={[{ id: 'monitor', node: <>{screen}<div className="glass" ref={glass} /></> }]}>
       <div className="hint" ref={hint}>{mobile ? 'Swipe up to step into the screen' : 'Scroll or click to step into the screen'}</div>
       <button ref={box} className="hit" tabIndex={dive.p < 0.99 ? 0 : -1} onClick={enter} aria-label="Enter the screen: the desert" />
     </DiveScene>

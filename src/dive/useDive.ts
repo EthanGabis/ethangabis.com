@@ -58,7 +58,7 @@ export function useDive(config: DiveConfig, active: boolean, wait = false): Dive
     if (!e || !active) return
     e.start(); out.current = true
     return () => e.stop()
-  }, [active])
+  }, [active, wait])
 
   return useMemo<Dive>(() => ({
     canvasRef, engine, p, ready, shown,

@@ -17,11 +17,11 @@ const ICON = { github: Mark, out: Arrow, page: Page }
 // every link that leaves the site is the same pill, with a picture of where it goes
 export const Out = ({ href, icon, children }: { href: string; icon: keyof typeof ICON; children: ReactNode }) => { const I = ICON[icon]; return <a className="pill" href={href} target="_blank" rel="noopener"><I />{children}</a> }
 
-export function Links({ on, onProjects }: { on: boolean; onProjects?: () => void }) {
+export function Links({ on, small, onProjects }: { on: boolean; small: boolean; onProjects?: () => void }) {
   return (
-    <nav className={`links ${on ? 'on' : ''}`} inert={!on}>
+    <nav className={`links ${on ? 'on' : ''} ${small ? 'small' : ''}`} inert={!on}>
       {onProjects && <button className="pill" onClick={onProjects}>Projects</button>}
-      <Out href={GITHUB_URL} icon="github">GitHub</Out>
+      <Out href={GITHUB_URL} icon="github"><span>GitHub</span></Out>
     </nav>
   )
 }

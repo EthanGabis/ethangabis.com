@@ -61,9 +61,9 @@ const SKY_PRE = 1.06, SKY_EXP = 0.22
 const DUNES: R4 = [0.45, 1, 0.53, 0.70]   // from the ridge to the back computers' feet
 const SIZE: Record<ScreenId, [number, number]> = { S1: coverSize(GLASS.S1), S2: coverSize(GLASS.S2), S3: coverSize(GLASS.S3) }
 // a phone: the project's name stands in the sky behind the dunes and its computer, as the name does behind the mountain
-const LIFT = 0.034
+const LIFT = 0.054
 const mark = (id: ScreenId, text: string, baseline: number, cap: number) => ({ text, x: 0.5 + 0.85 * panTo(id), baseline, cap })
-const MARKS = { font: '800 "Heebo"', color: '#fbf3cd', words: [mark('S1', 'Engram', 0.523, 0.074), mark('S2', 'Engram', 0.474, 0.068), mark('S3', 'Mic', 0.523, 0.118)] }
+const MARKS = { font: '800 "Heebo"', color: '#fbf3cd', words: [mark('S1', 'Engram', 0.506, 0.072), mark('S2', 'Engram', 0.468, 0.075), mark('S3', 'Mic', 0.515, 0.13)] }
 export const DESERT: DiveConfig = {
   layers: [
     // the sky is the plate 1:1, so under the pre-scale its texel c shows at 0.5 + (c − 0.5)·k: the moon's glow follows

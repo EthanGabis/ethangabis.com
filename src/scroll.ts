@@ -38,6 +38,7 @@ let tw: Tween | null = null, goal: number | null = null   // what moves p when t
 let pending = 0, dir: Dir = 1, lastIn = -1e9, holding = false   // px since the last frame; a finger on the glass
 let fast = false                               // the glide is asked to hurry
 let spent = false, spentAt = 0                 // this gesture has done its step: the rest of it (a trackpad's own momentum) is ignored
+let early = 0                                  // asked for before there was a scene to move: done as soon as there is one
 let last = performance.now()
 
 const next = (from: number, d: Dir) => d > 0 ? stops.find(s => s > from + 1e-4) : stops.findLast(s => s < from - 1e-4)
@@ -84,6 +85,7 @@ export const scroll = {
   bind(l: Level, at: number, onP: (p: number) => void, onEdge: (dir: Dir) => void, at_stops = [0, 1]) {
     if (level !== l) { p = at; tw = null; goal = null; vel = 0; pending = 0 }
     level = l; stops = at_stops; sink = onP; edge = onEdge; onP(p)
+    if (early) { const to = early; early = 0; this.tween(to) }
     if (carry && performance.now() - carryAt < 300) { const d = carry; carry = 0; if (next(p, d) != null) notch(d) }
   },
   lock(on: boolean) { locked = on; if (on) { tw = null; goal = null; vel = pending = 0 } },   // inside a site the iframe owns the wheel
@@ -92,6 +94,7 @@ export const scroll = {
   // A click's dive: the same glide as a swipe's. Input the other way takes over at once. With `ms`, a timed one (the measuring scripts).
   tween(v: number, ms?: number) {
     const to = clamp(v), d = Math.abs(to - p)
+    if (!sink) { early = to; return }
     if ((tw?.to ?? goal) === to) return this.hurry()   // already on the way: a second tap must not start it again
     const v0 = Math.sign(vel) === Math.sign(to - p) ? Math.abs(vel) : 0
     pending = 0; vel = 0; goal = null; tw = null
@@ -103,6 +106,7 @@ export const scroll = {
 
 // the hand moved by px. While p already travels that way the hand has nothing to add; the other way, it takes over.
 function drag(px: number) {
+  if (!sink && px > 0) early = 1
   if (locked || !sink || !px) return
   const d: Dir = px > 0 ? 1 : -1, to = tw?.to ?? goal
   if (to != null) {
@@ -131,6 +135,7 @@ addEventListener('wheel', e => {
   if (fresh) { spent = false; peak = 0; falls = 0; floor = dy }
   floor = Math.min(floor, dy)
   falls = dy < dyPrev ? falls + 1 : dy > dyPrev ? 0 : falls; peak = Math.max(peak, dy); dyPrev = dy
+  if (!sink && px > 0) early = 1
   if (spent || locked || !sink) return
   if (mouse) return notch(d, fresh)
   drag(px)

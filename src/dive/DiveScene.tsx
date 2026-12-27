@@ -8,7 +8,7 @@ export interface Overlay { id: string; node: ReactNode; className?: string; mode
 // matrix3d, so its content scales with the window; 'reveal' — the slot stays full-size and the glass is a hole cut with
 // clip-path, so the dive widens the hole over a world that never moves or zooms.
 // `inert`: a scene nested on another scene's glass is a picture until the handoff — no pointer, hover or focus anywhere in it.
-export function DiveScene({ dive, overlays = [], before, children, className = '', style, inert }: { dive: Dive; overlays?: Overlay[]; before?: ReactNode; children?: ReactNode; className?: string; style?: CSSProperties; inert?: boolean }) {
+export function DiveScene({ dive, overlays = [], before, children, className = '', style, inert, on = dive.shown }: { dive: Dive; on?: boolean; overlays?: Overlay[]; before?: ReactNode; children?: ReactNode; className?: string; style?: CSSProperties; inert?: boolean }) {
   const slots = useRef<Record<string, HTMLDivElement | null>>({})
   useEffect(() => dive.onFrame(f => {
     const e = dive.engine.current; if (!e) return
@@ -25,7 +25,7 @@ export function DiveScene({ dive, overlays = [], before, children, className = '
     }
   }), [dive.onFrame]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className={`stage ${dive.shown ? 'ready' : ''} ${className}`} style={style} inert={inert}>
+    <div className={`stage ${on ? 'ready' : ''} ${className}`} style={style} inert={inert}>
       <canvas ref={dive.canvasRef} />
       {before}
       {overlays.map(o => <div key={o.id} className={`overlay ${o.className ?? ''}`} data-mode={o.mode} ref={el => { slots.current[o.id] = el }}>{o.node}</div>)}

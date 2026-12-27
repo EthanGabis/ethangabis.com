@@ -28,6 +28,7 @@ export class DiveEngine {
   readonly ready: Promise<void>          // every texture up
   readonly shown: Promise<void>          // the backplate is up: at rest that IS the painting, so the scene can appear now
   private showed!: () => void
+  private named: Promise<void> | null = null   // the name's first drawing
   private gl: WebGL2RenderingContext
   private S: Record<string, WebGLUniformLocation | null> & { prog?: WebGLProgram }
   private P: Record<string, WebGLUniformLocation | null> & { prog?: WebGLProgram }
@@ -52,7 +53,9 @@ export class DiveEngine {
 
   constructor(canvas: HTMLCanvasElement, cfg: DiveConfig) {
     this.canvas = canvas; this.cfg = cfg
-    for (const u of configUrls(cfg)) ahead(u)   // first thing: the images are on the wire before the shaders compile
+    // first thing: the plate is on the wire before the shaders compile. It is all the scene needs to start, so on a slow line
+    // the planes wait for it
+    const [plate, ...rest] = configUrls(cfg); void ahead(plate, true).then(() => rest.forEach(u => ahead(u)))
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' })
     if (!gl) throw new Error('WebGL2 is required')
     this.gl = gl
@@ -155,7 +158,8 @@ export class DiveEngine {
     this.imgAspect = w / h; this.plateW = w
     if (!await this.put(UNIT.plate, cfg.backplate ?? cfg.layers[0].url, gl.RGB, plate)) console.warn('the plate is empty')
     if (this.disposed) return
-    this.texReady = true; this.resize(); this.showed()   // ...the scene is live from here; everything below only sharpens it
+    this.texReady = true; this.resize(); await this.named; if (this.disposed) return
+    this.showed()   // ...the scene is live from here; everything below only sharpens it
 
     let whole = true
     for (const [i, l] of this.L.entries()) { await this.breathe(); whole = await this.put(UNIT.layer0 + i, l.url, gl.RGBA) && whole; if (this.disposed) return }
@@ -200,7 +204,7 @@ export class DiveEngine {
   // Portrait (nameTexture.portrait): one word per line at x of the visible width, shrunk so the last line's tail ends inside
   // the peak's measured silhouette at its own baseline; the subtitle wraps to the sky wedge left of the peak.
   private nameCropNow() { return Math.max(0, (1 - this.vw * this.over / this.cov.dw) / 2) + (this.panTo ?? this.pan) }   // the visible left edge, image x
-  private relayoutName() { if (this.cfg.marks) { if (this.marked !== MOBILE) { this.marked = MOBILE; this.renderMarks(this.cfg.marks) } return } const n = this.cfg.nameTexture; if (n && this.nameCropNow() !== this.nameCrop) { clearTimeout(this.nameT); this.nameT = setTimeout(() => this.renderName(n), this.nameCrop < 0 ? 0 : 150) } } // first render now, re-layouts debounced
+  private relayoutName() { if (this.cfg.marks) { if (this.marked !== MOBILE) { this.marked = MOBILE; this.renderMarks(this.cfg.marks) } return } const n = this.cfg.nameTexture; if (n && this.nameCropNow() !== this.nameCrop) { clearTimeout(this.nameT); if (this.nameCrop < 0) this.named = this.renderName(n); else this.nameT = setTimeout(() => this.renderName(n), 150) } } // first render now, re-layouts debounced
   private async renderMarks(m: NonNullable<DiveConfig['marks']>) {
     const [weight, ...fam] = m.font.split(' '), family = fam.join(' ')
     await document.fonts.load(`${weight} 200px ${family}`)
@@ -213,6 +217,15 @@ export class DiveEngine {
       x.fillText(w.text, w.x * c.width, w.baseline * H)
     }
     this.upload(UNIT.name, c, this.gl.RGBA); this.dirty = true; this.seen = [0, 1]; this.wake()
+  }
+  // px from the pen to the ink of a line's first letter, read from the drawn letter: Safari's actualBoundingBoxLeft is 0 for any
+  // letter that starts to the right of the pen
+  private bearing(font: string, letter: string, px: number) {
+    const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true })!; c.width = 240; c.height = 280
+    x.font = font.replace(/[\d.]+px/, '200px'); x.fillText(letter, 20, 220)
+    const d = x.getImageData(0, 0, 240, 280).data
+    for (let i = 0; i < 240; i++) for (let j = 0; j < 280; j++) if (d[(j * 240 + i) * 4 + 3] > 127) return (i - 20) / 200 * px
+    return 0
   }
   private async renderName(n: NonNullable<DiveConfig['nameTexture']>) {
     const crop = this.nameCrop = this.nameCropNow()
@@ -250,10 +263,10 @@ export class DiveEngine {
     x.textBaseline = 'alphabetic'; font(em * k); x.fillStyle = n.color
     // Every line is aligned by its INK edge, not the pen origin: 'E' and 'P' carry different left side bearings, so drawing
     // both at x0 leaves the subtitle visibly inset. Pull each back by its own bearing.
-    lines.forEach((l, i) => x.fillText(l, x0 + x.measureText(l).actualBoundingBoxLeft, base - (lines.length - 1 - i) * gap))
+    lines.forEach((l, i) => x.fillText(l, x0 - this.bearing(x.font, l[0], em * k), base - (lines.length - 1 - i) * gap))
     if (n.sub) {
       x.letterSpacing = '0px'; x.font = `${sw} ${sem}px ${sFamily}`; x.fillStyle = n.sub.color
-      sub.forEach((l, i) => x.fillText(l, x0 + x.measureText(l).actualBoundingBoxLeft, subBase + i * 1.4 * sem))
+      sub.forEach((l, i) => x.fillText(l, x0 - this.bearing(x.font, l[0], sem), subBase + i * 1.4 * sem))
     }
     this.upload(UNIT.name, c, this.gl.RGBA)
     this.gl.useProgram(this.S.prog!); this.gl.uniform1f(this.S.uNameBand, this.nameBand)

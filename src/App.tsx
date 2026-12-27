@@ -6,6 +6,7 @@ import { Desert, DESERT, WORLD_NAME, type ScreenId } from './scenes/Desert'
 import { Left, Links, ProjectBar } from './Chrome'
 import { Debug, DEBUG } from './debug'
 import { MOBILE } from './mobile'
+import { REDUCED } from './reduced'
 import { scroll } from './scroll'
 import { PASS } from './worlds/shared'
 
@@ -20,12 +21,25 @@ export default function App() {
   const [ds, setDs] = useState<{ target: ScreenId; arrived: boolean }>({ target: 'S2', arrived: false })
   const [mobile, setMobile] = useState(MOBILE)   // a coarse pointer in portrait (src/mobile.ts): the carousel desert, the back pill
   useEffect(() => { const on = () => setMobile(MOBILE); addEventListener('mobilechange', on); return () => removeEventListener('mobilechange', on) }, [])
-  const meadow = useDive(MEADOW, scene === 'meadow')
+  // The page opens first (index.html), and the engine is built when that movement is nearly over: it would cost it frames
+  const [opening, setOpening] = useState(0)   // 1: nearly over, 2: over
+  useEffect(() => {
+    let a = 0, b = 0
+    void ahead(MEADOW.backplate!, true); window.page.mounted()
+    void window.page.open.then(() => { a = setTimeout(setOpening, REDUCED ? 0 : 550, 1); b = setTimeout(setOpening, REDUCED ? 1 : 950, 2) })
+    return () => { clearTimeout(a); clearTimeout(b) }
+  }, [])
+  const meadow = useDive(MEADOW, scene === 'meadow', !opening)
   const [late, setLate] = useState(false)   // ...and no later than this, whatever the meadow is doing
-  useEffect(() => { const t = setTimeout(() => setLate(true), 2500); return () => clearTimeout(t) }, [])
+  useEffect(() => { if (!opening) return; const t = setTimeout(() => setLate(true), 2500); return () => clearTimeout(t) }, [opening])
   const desert = useDive(DESERT, scene === 'desert', !(meadow.ready || late))   // the meadow's monitor is always on, so this must be built for it
-  // ...but they start downloading now, while the meadow's shaders compile, so the deferred engine finds them decoded
-  useEffect(() => { const t = setTimeout(() => configUrls(DESERT).forEach(ahead), 300); return () => clearTimeout(t) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // ...but they start downloading as soon as the meadow stands, so the deferred engine finds them there
+  useEffect(() => { if (meadow.shown) configUrls(DESERT).forEach(u => ahead(u)) }, [meadow.shown])
+  // The first picture (index.html) stays until the live scene can show the same one, its little desert included. Someone who
+  // is quicker than that gets the scene at once.
+  const [moved, setMoved] = useState(false)
+  const live = meadow.shown && (moved || (desert.shown && opening > 1))
+  useEffect(() => { if (!live) return; const t = setTimeout(() => document.getElementById('first')?.classList.add('gone'), 700); return () => clearTimeout(t) }, [live])
   const sceneRef = useRef(scene); sceneRef.current = scene
   const dsRef = useRef(ds); dsRef.current = ds
   const prevP = useRef(0)
@@ -38,7 +52,7 @@ export default function App() {
     if (p >= 0.995 && prevP.current < 0.995 && sceneRef.current === 'meadow') setScene('desert')
     // Until you arrive the desert is one still picture that only grows: its scene is not drawn again and no
     // page in it is laid out while the zoom moves. Only the machines' shutters open, which costs the compositor nothing.
-    setNear(p > NEAR); setLit(p > LIT)
+    setNear(p > NEAR); setLit(p > LIT); if (p > 0) setMoved(true)
     prevP.current = p
   }), [meadow.onFrame]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -53,7 +67,7 @@ export default function App() {
       scroll.bind('meadow', parked ? 1 : 0, p => m!.setProgress(p), dir => { if (dir > 0 && m!.progress >= 0.995) setScene('desert') })
       if (parked && diveOut.current) scroll.tween(0)
     }
-  }, [scene, meadow.ready, desert.ready]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [scene, meadow.shown, meadow.ready, desert.ready]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const leave = () => { desert.engine.current?.setProgress(0); diveOut.current = true; setScene('meadow') }
   const esc = () => {   // one step back: through the pane to the desert at rest, then out to the meadow
@@ -73,9 +87,9 @@ export default function App() {
   return (
     <div className="root">
       {DEBUG && <Debug meadow={meadow} desert={desert} />}
-      <Meadow dive={meadow} mobile={mobile} screen={<Desert dive={desert} active={scene === 'desert'} lit={lit} around={meadow} mobile={mobile} onState={setDs} />} />
-      <Links on={near ? desert.p < 0.1 : meadow.p < 0.1} onProjects={!near ? () => scroll.tween(1) : undefined} />
-      <button className={`back ${near && !ds.arrived ? 'on' : ''}`} inert={scene !== 'desert' || ds.arrived} onClick={back}><Left />Back</button>
+      <Meadow dive={meadow} on={live} mobile={mobile} screen={<Desert dive={desert} active={scene === 'desert'} lit={lit} around={meadow} mobile={mobile} onState={setDs} />} />
+      <Links small={near} on={near ? desert.p < 0.1 : meadow.p < 0.1} onProjects={!near ? () => scroll.tween(1) : undefined} />
+      <button className={`back ${near && !ds.arrived ? 'on' : ''}`} inert={scene !== 'desert' || ds.arrived} onClick={back} aria-label="Back"><Left /><span>Back</span></button>
       <ProjectBar project={ds.arrived ? WORLD_NAME[ds.target] : null} onBack={back} />
     </div>
   )
