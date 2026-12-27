@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { PASS, relayEsc, useIframe, type Feed } from './shared'
 
-// The Engram monitor. The S1 pane in front of it is opaque, so the page loads while the visitor reads the cover and then
-// holds still: it draws only from the moment the pane starts to clear. Once loaded it stays, so a second visit is instant.
-export function MonitorWorld({ onFrame, arrived }: { onFrame: Feed; arrived: boolean }) {
-  const [mount, setMount] = useState(false)
+// The Engram monitor. The S1 pane in front of it is opaque, so the page loads unseen (`early`: at rest in the desert; else on
+// the cover) and then holds still: it draws only from the moment the pane starts to clear. Once loaded it stays, so a second visit is instant.
+export function MonitorWorld({ onFrame, early, arrived }: { onFrame: Feed; early: boolean; arrived: boolean }) {
+  const [near, setMount] = useState(false), mount = near || early
   const [live, setLive] = useState(false)
   const { ref, ok } = useIframe('/monitor/brain.html')
   const seen = useRef(false), rest = useRef<ReturnType<typeof setTimeout>>(undefined)
   const pause = () => (ref.current?.contentWindow as (Window & { __pause?: (p: boolean) => void }) | null | undefined)?.__pause?.(!seen.current)
   useEffect(() => onFrame(({ p }) => {
     // It is a heavy page to start, so it waits until the dive has come to rest on the cover (or goes straight through).
-    if (p < PASS[0] - 0.02) { clearTimeout(rest.current); rest.current = undefined }
+    if (p < PASS[0] - 0.001) { clearTimeout(rest.current); rest.current = undefined }
     else if (p > PASS[0] + 0.03) setMount(true)
     else rest.current ??= setTimeout(() => setMount(true), 250)
     const now = p > PASS[0] + 0.01

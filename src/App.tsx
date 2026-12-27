@@ -46,17 +46,17 @@ export default function App() {
     else {
       const parked = m!.progress > 0.5
       scroll.bind('meadow', parked ? 1 : 0, p => m!.setProgress(p), dir => { if (dir > 0 && m!.progress >= 0.995) setScene('desert') })
-      if (parked && diveOut.current) scroll.to(0)
+      if (parked && diveOut.current) scroll.tween(0)
     }
   }, [scene, meadow.ready, desert.ready]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const leave = () => { desert.engine.current?.setProgress(0); diveOut.current = true; setScene('meadow') }
   const esc = () => {   // one step back: through the pane to the desert at rest, then out to the meadow
-    if (sceneRef.current !== 'desert') return scroll.to(0)
-    if (scroll.p > 0 || (desert.engine.current?.progress ?? 0) > 0.005) scroll.to(0); else leave()
+    if (sceneRef.current !== 'desert') return scroll.tween(0)
+    if (scroll.p > 0 || (desert.engine.current?.progress ?? 0) > 0.005) scroll.tween(0); else leave()
   }
   const back = () => {   // the back button, one level at a time: site -> its cover -> the desert at rest -> the meadow
-    if (sceneRef.current !== 'desert') return scroll.to(0)
+    if (sceneRef.current !== 'desert') return scroll.tween(0)
     if (dsRef.current.arrived) scroll.tween(PASS[0]); else if (scroll.p > 0 || (desert.engine.current?.progress ?? 0) > 0.005) scroll.tween(0); else leave()
   }
   useEffect(() => {

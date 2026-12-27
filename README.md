@@ -21,7 +21,7 @@ The site is React and TypeScript, with a small WebGL2 engine written for it. It 
 
 **The screen becomes the page.** The monitor is painted at an angle. In the second half of a dive, a homography turns it square to the viewer until it is exactly the window. The next scene is already live on it, so there is no cut ([`DiveEngine.ts`](src/dive/DiveEngine.ts), [`math.ts`](src/dive/math.ts)).
 
-**One scroll.** Wheel, touch, keys and clicks all feed one progress value with momentum, and stops where text is readable ([`scroll.ts`](src/scroll.ts)).
+**One scroll.** Wheel, touch, keys and clicks all move one progress value. It follows the hand with no smoothing, then glides to the next stop at the hand's own speed. One gesture is one step ([`scroll.ts`](src/scroll.ts)).
 
 **Only what you see draws.** A page can hold six live canvases. Each one stops when something covers it, and a scene at rest draws 30 times a second. The render scale drops when frames are late. Add `?debug` to the address to see the numbers.
 

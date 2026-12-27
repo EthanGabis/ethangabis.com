@@ -8,7 +8,7 @@ import { adj, area, basisToPoints, clipRect, easeIn, I3, inOutCubic, lerpTable, 
 import { postFrag, sceneFrag, VERT } from './shaders'
 
 const FIT = 1.05 // at p=1 the focus quad overfills the viewport by this much
-const OVERSCAN = 1.015, SMOOTH_T = 0.025, PARALLAX = 0.008, MAX_LAYERS = 8
+const OVERSCAN = 1.015, PARALLAX = 0.008, MAX_LAYERS = 8
 // The name's right edge, as an image fraction. layer-mtn's left silhouette at the name's rows sits at x≈.499 (baseline)
 // rising to .535 higher up, so ending just past it clips only the tail of the final 's' — the word meets the mountain
 // instead of being swallowed by it (.60) or reappearing to its right (unbounded). Shrink-only; the subtitle scales with it.
@@ -35,7 +35,6 @@ export class DiveEngine {
   private vw = 1; private vh = 1; private dpr = 1; private scale = 1; private lnZmax = 1; private srcRect: M3 = I3; private over: number; private parallax: number
   private cov = { dw: 1, dh: 1, ox: 0, oy: 0 }
   private p = 0; private targetP = 0; private pinned: number | null = null
-  private last = performance.now()
   private quality = 1; private qAt = 0; private qTries = 0; private gapEma = 16.7; private lastLoop = 0   // adaptive render scale (see adapt())
   private mipOn = true   // the scene texture's filter currently expects a mip chain
   private parTarget = [0, 0]; private par = [0, 0]; private parUV = [0, 0]; private zoom = 1; private H: M3 = I3
@@ -312,7 +311,7 @@ export class DiveEngine {
     return warp(this.H, this.project([fx, fy], Math.pow(this.zoom, exponent), [this.parUV[0] * amp, this.parUV[1] * amp], this.pan * pk))
   }
   projectQuad(id: string) { const t = this.targets.find(t => t.id === id)!; return this.projectTarget(t, this.zoom, this.parUV).map(q => warp(this.H, q)) }
-  start() { this.active = true; this.last = performance.now(); this.wake() }
+  start() { this.active = true; this.wake() }
   stop() { this.active = false }
   // a nested scene is a still picture while its glass is small; the scene around it asks for motion before the arrival
   setAmbient(on: boolean) { if (on !== this.ambient) { this.ambient = on; this.wake() } }
@@ -325,7 +324,7 @@ export class DiveEngine {
 
   /* ---------------------------------------------------------------- frame loop */
   // An inactive engine (embedded, or parked at p=1) renders only until it settles — cursor moves and resizes wake it
-  wake() { this.idle = false; if (!this.raf && !this.disposed) { this.last = performance.now(); this.raf = requestAnimationFrame(this.loop) } }
+  wake() { this.idle = false; if (!this.raf && !this.disposed) { this.raf = requestAnimationFrame(this.loop) } }
   // Adaptive resolution: rAF is paced at the display's rate, so a gap that stays above ~21 ms means we are not keeping up.
   // Two steps down (0.8, then 0.65 of the device's pixels), no more than one change per 1.5 s so a single hitch never starts an
   // oscillation. The scene is photographic and grained, so the step down reads as softness, not pixels. A vsynced display never
@@ -352,11 +351,8 @@ export class DiveEngine {
     if (this.active || this.ambient || !this.idle) this.raf = requestAnimationFrame(this.loop)
   }
   private frame(now: number): boolean {
-    const dt = Math.min((now - this.last) / 1000, 0.05) || 0.016; this.last = now
     const { gl, canvas, cfg, cov, vw, vh } = this
-    const target = this.targetP
-    if (this.pinned == null && !this.reduced) { this.p += (target - this.p) * (1 - Math.exp(-dt / SMOOTH_T)); if (Math.abs(target - this.p) < 1e-4) this.p = target }   // lands exactly: s = 1 and fade = 1 are real states
-    const p = this.p = this.pinned ?? (this.reduced ? target : this.p)
+    const p = this.p = this.pinned ?? this.targetP   // no smoothing here: src/scroll.ts owns the motion, and a second filter is only delay
     const lnZ = easeIn(p) * this.lnZmax, zoom = this.zoom = Math.exp(lnZ)
     if (this.panTw) { const w = this.panTw, t = Math.min((now - w.t0) / w.ms, 1); this.pan = w.from + (w.to - w.from) * inOutCubic(t); if (t >= 1) this.panTw = null }
 
@@ -427,7 +423,7 @@ export class DiveEngine {
     const info: FrameInfo = { p, zoom, H, s, targetId: this.focus.id, quad, cover: area(clipRect(T, vw, vh)) / (vw * vh) }
     for (const cb of this.cbs) cb(info)
 
-    const still = Math.abs(target - p) < 1e-4 && Math.hypot(parTarget[0] - par[0], parTarget[1] - par[1]) < 1e-4 && !this.panTw
+    const still = Math.abs(this.targetP - p) < 1e-4 && Math.hypot(parTarget[0] - par[0], parTarget[1] - par[1]) < 1e-4 && !this.panTw
     return still && this.texReady
   }
 }

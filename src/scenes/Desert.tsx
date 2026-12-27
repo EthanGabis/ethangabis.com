@@ -1,3 +1,4 @@
+import { Out } from '../Chrome'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { DiveConfig, FrameInfo, Quad } from '../dive/config'
 import { smooth } from '../dive/math'
@@ -157,6 +158,14 @@ export function Desert({ dive, active, mobile, onState }: { dive: Dive; active: 
     const t = setInterval(() => { if (scroll.p !== at) { at = scroll.p; since = performance.now() } else if (performance.now() - since > STILL_MS) setVisited(true) }, 200)
     return () => clearInterval(t)
   }, [visited, active, dive.ready])
+  // ...and the monitor, a heavier page, at the next such moment in the desert. A phone waits for the monitor's own cover.
+  const [early, setEarly] = useState(false)
+  useEffect(() => {
+    if (early || MOBILE || !active || !visited) return
+    let at = scroll.p, since = performance.now()
+    const t = setInterval(() => { if (scroll.p !== at) { at = scroll.p; since = performance.now() } else if (performance.now() - since > STILL_MS) setEarly(true) }, 200)
+    return () => clearInterval(t)
+  }, [early, visited, active])
   const [arrived, setArrived] = useState(false) // p >= ARRIVE: the site owns the viewport and the pointer
   const [park, setPark] = useState(false)   // at a cover every click navigates: in on it, back out off it
   const press = useRef<{ id: ScreenId | null; till: number }>({ id: null, till: 0 })   // 60 ms of brighter glow on mousedown
@@ -262,7 +271,7 @@ export function Desert({ dive, active, mobile, onState }: { dive: Dive; active: 
 
 
   const worlds: Record<ScreenId, ReactNode> = {
-    S1: <MonitorWorld onFrame={feeds.S1} arrived={arrived && target === 'S1'} />,
+    S1: <MonitorWorld onFrame={feeds.S1} early={early} arrived={arrived && target === 'S1'} />,
     S2: <DemoWorld onFrame={feeds.S2} mount={visited} awake={active} on={active && target === 'S2' && dive.p > 0.1} />,
     S3: <MicWorld onFrame={feeds.S3} arrived={arrived && target === 'S3'} />,
   }
@@ -281,10 +290,10 @@ export function Desert({ dive, active, mobile, onState }: { dive: Dive; active: 
         <div className="h-list">
         <h2 className="h-project">Engram</h2>
         <p>Long-term memory for AI agents. <span>On Microsoft’s RHELM benchmark it scores 36.4%. The full history in context scores 33.9%, and the next best memory system 33.6%.</span></p>
-        <p className="h-links"><a href={REPO_URL} target="_blank" rel="noopener">Code on GitHub</a><a href={PAPER_URL} target="_blank" rel="noopener">Paper</a></p>
+        <p className="h-links"><Out href={REPO_URL} icon="github">Code</Out><Out href={PAPER_URL} icon="page">Paper</Out></p>
         <h2 className="h-project">Mic</h2>
         <p>A Hebrew text-to-speech platform<span> that chains four AI models for natural speech</span>.</p>
-        <p className="h-links"><a href={MIC_URL} target="_blank" rel="noopener">hebrew-tts.com</a></p>
+        <p className="h-links"><Out href={MIC_URL} icon="out">hebrew-tts.com</Out></p>
         </div>
       </div>
     </DiveScene>
