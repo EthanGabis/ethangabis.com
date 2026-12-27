@@ -37,7 +37,7 @@ export class DiveEngine {
   private L: DiveLayer[]; private exp: number[]; private amp: number[]; private pk: number[]; private plateAt: number
   private zArr: Float32Array; private panArr: Float32Array
   private pan = 0; private panV = 0; private panTo: number | null = null; private panAt = 0
-  private rise = 1; private seen: [number, number] = [0, 1]; private dirty = true; private clock = 0; private clockAt = 0
+  private rise = 1; private seen: [number, number] = [0, 1]; private dirty = true; private drawn: { view: number[]; seen: [number, number] } = { view: [], seen: [0, 0] }; private clock = 0; private clockAt = 0
   private nameAt = -1; private nameBand = 1; private band0 = 1; private nameCrop = -1; private marked = false; private strip = [0, 1]; private nameT = 0
   private focus: Target; private targets: Target[]
   private imgAspect = 16 / 9; private plateW = 3840; private texReady = false; private units: WebGLTexture[] = []; private whole = false; private planes = 0; private det = false
@@ -527,13 +527,19 @@ export class DiveEngine {
         this.words.forEach((w, i) => { const [dx, dy] = m.follow(i, this.pan, vw / cov.dw); at.set([w.cell, dx / (m.gap * m.pan), (dy + (1 - w.up) ** 3 * deep(i) + (1 - this.rise) * (deep(i) - RISE)) / (this.strip[1] - this.strip[0])], i * 3) })
         gl.uniform1f(S.uNamePan, this.pan * m.pan); gl.uniform3fv(S.uNames, at)
       }
-      if (!this.active && p === 0 && this.L.length && cfg.marks) {
-        // the rest of the picture is still in the buffer from the last full draw
-        const [a, b] = this.seen, x = Math.floor(a * canvas.width), top = this.dirty ? 0 : this.strip[0], end = this.dirty ? 1 : this.strip[1]
-        const y0 = this.dirty ? 0 : Math.floor(canvas.height - (cov.oy + end * cov.dh) * this.dpr), y1 = this.dirty ? canvas.height : Math.ceil(canvas.height - (cov.oy + top * cov.dh) * this.dpr)
-        gl.enable(gl.SCISSOR_TEST); gl.scissor(x, y0, Math.ceil(b * canvas.width) - x, y1 - y0)
+      // A nested scene keeps its last picture, and draws again only the strip of sky in which its names move. That is right only as long
+      // as nothing else moved: another view (`drawn`) needs all of it, and so does a part that was out of sight until now.
+      const view = [this.pan, parUV[0], parUV[1], cov.dw, cov.dh, cov.ox, cov.oy, canvas.width, canvas.height, z(0)], had = this.drawn
+      const same = !this.dirty && view.every((v, i) => v === had.view[i])
+      let [l, r] = this.active || p > 0 || !cfg.marks ? [0, 1] : this.seen, all = !same
+      if (same && (l < had.seen[0] || r > had.seen[1])) { all = true; l = 0; r = 1 }
+      if (all) this.drawn = { view, seen: [l, r] }
+      if (!this.active && p === 0 && cfg.marks) {
+        const x = Math.floor(l * canvas.width), [top, end] = all ? [0, 1] : this.strip
+        const y0 = all ? 0 : Math.floor(canvas.height - (cov.oy + end * cov.dh) * this.dpr), y1 = all ? canvas.height : Math.ceil(canvas.height - (cov.oy + top * cov.dh) * this.dpr)
+        gl.enable(gl.SCISSOR_TEST); gl.scissor(x, y0, Math.ceil(r * canvas.width) - x, y1 - y0)
       }
-      gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.SCISSOR_TEST); this.dirty = this.active
+      gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.SCISSOR_TEST); this.dirty = false
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
       // The mip chain (a full rebuild over ~7 M px) exists only for the defocus gather, so it is built only while there IS
       // defocus — and the sampler's filter must follow, or a mip-filtered texture with no mips is INCOMPLETE and samples black.
