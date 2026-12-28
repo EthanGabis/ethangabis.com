@@ -1,0 +1,101 @@
+WEBVTT
+
+1
+00:00:00.700 --> 00:00:04.420
+Ask an AI agent what you did last summer, and it can’t tell you.
+
+2
+00:00:04.900 --> 00:00:07.680
+When a session ends, the next one starts from zero.
+
+3
+00:00:08.700 --> 00:00:13.520
+Engram is a long-term memory for AI agents, and it runs on your own machine.
+
+4
+00:00:15.000 --> 00:00:19.180
+It reads your coding sessions, your commits, your email, and your calendar.
+
+5
+00:00:19.350 --> 00:00:22.081
+In our testing, thirty-three days of heavy coding
+
+6
+00:00:22.081 --> 00:00:24.590
+added up to almost twelve million characters.
+
+7
+00:00:24.700 --> 00:00:29.070
+You remember the gist of your year, not every word. Engram keeps both.
+
+8
+00:00:30.000 --> 00:00:32.440
+Simple rules cut that stream into moments.
+
+9
+00:00:33.000 --> 00:00:37.900
+Then a local model writes each one down. Moments become days, and days become weeks.
+
+10
+00:00:39.550 --> 00:00:42.358
+A single week held almost three million characters.
+
+11
+00:00:42.358 --> 00:00:44.450
+The gist has fewer than eight hundred.
+
+12
+00:00:48.500 --> 00:00:51.327
+Three million characters become one short paragraph.
+
+13
+00:00:51.327 --> 00:00:54.100
+That is three thousand eight hundred times smaller.
+
+14
+00:00:54.200 --> 00:00:56.704
+The original sessions stay below every gist,
+
+15
+00:00:56.704 --> 00:01:01.030
+so an agent can remember the whole year, and still quote one exact sentence.
+
+16
+00:01:01.900 --> 00:01:05.270
+Each session starts with a briefing. Then you ask a question.
+
+17
+00:01:05.400 --> 00:01:09.020
+The agent makes a heat map of the topic, and the hot days glow.
+
+18
+00:01:09.700 --> 00:01:12.600
+It opens a hot day, and reads the original words.
+
+19
+00:01:13.250 --> 00:01:17.240
+Then it follows the topic to the last word, and sees that the plan changed.
+
+20
+00:01:17.300 --> 00:01:20.450
+Before it stops, it writes a note that connects the two days.
+
+21
+00:01:20.600 --> 00:01:22.750
+And the next agent starts from that note.
+
+22
+00:01:24.000 --> 00:01:26.806
+On Microsoft’s memory benchmark, in July 2026,
+
+23
+00:01:26.806 --> 00:01:31.380
+Engram scored above every published system that used the same reader model.
+
+24
+00:01:33.000 --> 00:01:36.900
+The code, the paper, and every graded answer are on GitHub.
+
+25
+00:01:39.000 --> 00:01:41.840
+Engram. Memory for AI agents.

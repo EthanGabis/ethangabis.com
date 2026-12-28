@@ -7,8 +7,7 @@ import { listen } from '../listen'
 import { MOBILE } from '../mobile'
 import { REDUCED } from '../reduced'
 import { scroll, type Slide } from '../scroll'
-import { SEATS, seat } from './field'
-import { after, PAIR } from './row'
+import { SEATS } from './field'
 import type { Row } from './useRow'
 
 const SIDE = 0.24 // where a stop fills the screen, a tap this near to either side goes to the next one
@@ -86,9 +85,6 @@ export function useDesertInput({ dive, row, active, lit, arrived, enter }: Optio
   const onDown = useEffectEvent((ev: PointerEvent) => {
     if (!engine.current || onControl(ev.target, 'button:not(.hit), a')) return
     const { id, inside } = hit(ev.clientX, ev.clientY)
-    // two computers in the middle: a finger that starts a dive near one of them means that one
-    const choosing = MOBILE && row.at.current === PAIR && engine.current.progress < 0.001
-    if (choosing && seat(id).stop === 0) row.aim(id)
     press.current = { id: inside ? id : null, until: performance.now() + PRESS }
   })
 
@@ -100,9 +96,9 @@ export function useDesertInput({ dive, row, active, lit, arrived, enter }: Optio
     if (!row.isAtRest()) return enter(null, MOBILE || inBox(document.querySelector(`.cover.${now}`), x, y))
     const { id, inside } = hit(x, y)
     const wide = row.isWide()
-    if (inside && (wide || row.at.current === PAIR || id === now)) enter(id, false)
+    if (inside && (wide || id === now)) enter(id, false)
     else if (inside)
-      row.select(id) // the other one of a pair comes to the middle first
+      row.select(id) // another one of a group comes to the middle first
     else if (wide) return
     else if (x < SIDE * innerWidth) row.step(-1)
     else if (x > (1 - SIDE) * innerWidth) row.step(1)
@@ -141,7 +137,7 @@ export function useDesertInput({ dive, row, active, lit, arrived, enter }: Optio
     grab.current = null
     const way = -Math.sign(moved)
     const goesOn = Math.abs(v) > FLICK ? -Math.sign(v) === way : Math.abs(moved) > innerWidth * DRAG
-    row.moveTo(after(at, goesOn ? way : 0), to < low || to > high ? 0 : clamp(-v / width, -4, 4))
+    row.moveTo(goesOn ? at + way : at, to < low || to > high ? 0 : clamp(-v / width, -4, 4))
   })
   const onKey = useEffectEvent((ev: KeyboardEvent) => {
     if (ev.key === 'ArrowLeft') row.step(-1)

@@ -4,7 +4,7 @@ import type { Dive } from '../dive/useDive'
 import { listen } from '../listen'
 import { PROJECTS } from '../projects'
 import { firstOf, HOME, narrow, offset, ownName, seat } from './field'
-import { after, FIRST, nearest, PAIR, panAt, placesOf, startOf } from './row'
+import { nearest, panAt, placesOf, startOf } from './row'
 
 export const AT_REST = 0.03 // progress below which the target can change: the zoom is about the target, so a change in a dive would jump
 const EDGE = { select: 0.13, leave: 0.1 } // how near to the side of the picture a computer can stand, before the row moves for it, or gives it up
@@ -33,12 +33,11 @@ export function useRow({ engine, setTarget, shown }: Dive, active: boolean, mobi
   }
   const moveTo = (place: number, speed?: number) => {
     const list = places()
-    const next = clamp(place, place === startOf(visible()) ? place : 0, list.length - 1)
+    const next = clamp(place, 0, list.length - 1)
     const pan = panAt(list, next)
     at.current = next
     setRow({ count: list.length, at: next })
     engine.current?.setPan(pan, true, speed)
-    if (next === PAIR) return
     const { id } = list[next]
     const distance = Math.abs(offset(seat(targetNow.current).stop) - pan)
     if (id) aim(id)
@@ -53,7 +52,7 @@ export function useRow({ engine, setTarget, shown }: Dive, active: boolean, mobi
       )
   }
   const step = (direction: number) => {
-    if (isAtRest()) moveTo(after(at.current, direction))
+    if (isAtRest()) moveTo(at.current + direction)
   }
   // makes a computer the target, and brings it into view
   const select = (id: string) => {
@@ -62,8 +61,7 @@ export function useRow({ engine, setTarget, shown }: Dive, active: boolean, mobi
       own = list.findIndex(place => place.id === id),
       stop = offset(seat(id).stop)
     if (own >= 0) {
-      const inPair = at.current === PAIR && own < FIRST
-      if (own !== at.current && !inPair) moveTo(own)
+      if (own !== at.current) moveTo(own)
     } else if (Math.abs(stop - panAt(list, at.current)) > visible() / 2 - EDGE.select)
       moveTo(
         nearest(
@@ -101,7 +99,7 @@ export function useRow({ engine, setTarget, shown }: Dive, active: boolean, mobi
   // leaves, and takes the style of the computer in the middle. Where several stops are in view, the names stand still.
   const showNames = (atOnce = false) => {
     const wide = isWide(),
-      mine = at.current === PAIR ? 0 : seat(targetNow.current).stop
+      mine = seat(targetNow.current).stop
     engine.current?.showNames(stop => wide || stop === mine, atOnce || wide)
   }
   const plainName = () => {
@@ -112,12 +110,12 @@ export function useRow({ engine, setTarget, shown }: Dive, active: boolean, mobi
   useEffect(() => showNamesEvent(!active), [active, row, shown])
   const styleName = useEffectEvent(() => {
     if (isWide()) return plainName()
-    const id = row.at === PAIR ? null : places()[row.at]?.id,
+    const id = places()[row.at]?.id,
       own = id ? ownName(id) : -1
     if (id && own >= 0) {
       styled.current = seat(id).stop
       engine.current?.setName(styled.current, own)
-    } else if (!id && styled.current >= 0) {
+    } else if (id && styled.current === seat(id).stop) {
       engine.current?.setName(styled.current, styled.current)
       styled.current = -1
     }

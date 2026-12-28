@@ -6,6 +6,7 @@ import type { IconName } from './Pill'
 import { demo, mic, monitor, plain } from './scenes/marks'
 import { AsciiField } from './worlds/AsciiField'
 import { DemoWorld } from './worlds/DemoWorld'
+import { FilmWorld } from './worlds/FilmWorld'
 import { MicWorld } from './worlds/MicWorld'
 import { MonitorWorld } from './worlds/MonitorWorld'
 import { PageWorld } from './worlds/PageWorld'
@@ -47,7 +48,7 @@ export interface Project {
   links: Link[] // the first one also floats on the open page
   mark?: Mark['paint'] // the name in the sky, painted its own way
   cap?: number // the height of its capitals, as a fraction of the painting's
-  computers: Computer[] // one, or two side by side. The last one is the first choice
+  computers: Computer[] // up to three, left to right. The one in front is the first choice
 }
 
 export const PROJECTS: Project[] = [
@@ -72,6 +73,13 @@ export const PROJECTS: Project[] = [
         text: 'The memory of one fictional person. Each week is a sun, its days are planets. Open one and read down to the original record.',
         background: props => <AsciiField {...props} />,
         world: w => <MonitorWorld onFrame={w.onFrame} early={w.calm > 1} />,
+      },
+      {
+        id: 'film',
+        label: 'Film',
+        tag: 'How an AI agent remembers a year.',
+        text: 'The launch film, 106 seconds. Code draws every picture. The memory in it is my own, with the private words covered.',
+        world: w => <FilmWorld near={w.diving} arrived={w.arrived} />,
       },
       {
         id: 'demo',

@@ -59,12 +59,13 @@ describe('the row', () => {
       expect(Math.min(...pans.map(pan => Math.abs(pan - offset(stop))))).toBeLessThan(DESKTOP / 2)
     expect(pans).toEqual([...pans].sort((a, b) => a - b))
   })
-  it('starts between the two computers of a pair, and steps to the one on that side', async () => {
-    const { startOf, after, PAIR, SEATS } = await desert()
-    expect(startOf(PHONE)).toBe(PAIR)
+  it('starts at the front computer of the first project, with a neighbour on each side', async () => {
+    const { startOf, HOME, placesOf } = await desert()
+    const places = placesOf(PHONE),
+      start = startOf(PHONE)
+    expect(places[start]).toEqual({ pan: 0, id: HOME })
+    expect(places[start - 1].pan).toBeLessThan(0)
+    expect(places[start + 1].pan).toBeGreaterThan(0)
     expect(startOf(DESKTOP)).toBe(0)
-    expect(SEATS[after(PAIR, 1)].x).toBeGreaterThan(0)
-    expect(SEATS[after(PAIR, -1)].x).toBeLessThan(0)
-    expect(after(PAIR, 0)).toBe(PAIR)
   })
 })

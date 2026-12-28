@@ -3,7 +3,7 @@ import { centroid, clamp, quadSize } from '../dive/math'
 import { nameOf, PROJECTS, type Computer, type Project } from '../projects'
 
 // Where the projects stand. The desert is one painting that goes on to both sides as its own reflection. Every GAP of its width
-// there is a stop with one project: one of the three painted computers, or two of them side by side. The first project stands in
+// there is a stop with one project: one of the three painted computers, or a group of two or three. The first project stands in
 // the middle of the painting and the others follow to the right, so a new one never moves those that are there.
 const W = 3840,
   H = 2160
@@ -48,7 +48,7 @@ const BODIES: Record<'left' | 'front' | 'right', Body> = {
   },
 }
 const TOP = 0.033 // from the glass up to the top of the case, for a body at its own size
-// One computer: the painted ones in turn, each at its own depth. Two: one a little behind the other.
+// One computer: the painted ones in turn, each at its own depth. Two: one a little behind the other. Three: the middle one in front.
 type Place = { body: keyof typeof BODIES; dx: number; foot: number; k: number }
 const ONE: Place[] = [
   { body: 'front', dx: 0, foot: 0.884, k: 1 },
@@ -59,6 +59,13 @@ const TWO: Place[] = [
   { body: 'left', dx: -0.076, foot: 0.79, k: 0.86 },
   { body: 'front', dx: 0.056, foot: 0.872, k: 0.8 },
 ]
+const THREE: Place[] = [
+  { body: 'left', dx: -0.13, foot: 0.775, k: 0.78 },
+  { body: 'front', dx: 0, foot: 0.884, k: 0.82 },
+  { body: 'right', dx: 0.125, foot: 0.775, k: 0.78 },
+]
+const placeOf = (stop: number, i: number, count: number) =>
+  count > 1 ? (count > 2 ? THREE : TWO)[i] : ONE[stop % ONE.length]
 
 // the measured quads sit on the glass edge; overdraw by OUT px (at 4K) so no source glass shows at the antialiased slot edge at any zoom
 const OUT = 2
@@ -78,7 +85,7 @@ export interface Seat {
   c: Computer
   project: Project
   stop: number
-  two: boolean // one of a pair
+  grouped: boolean // it has neighbours of the same project
   quad: Quad
   radius: R4
   size: [number, number]
@@ -89,7 +96,7 @@ export interface Seat {
 export const offset = (stop: number) => stop * GAP // how far a stop is from the painting's middle: the pan that centres it
 export const SEATS: Seat[] = PROJECTS.flatMap((project, stop) =>
   project.computers.map((c, i, all) => {
-    const { body, dx, foot, k } = all.length > 1 ? TWO[i % 2] : ONE[stop % ONE.length],
+    const { body, dx, foot, k } = placeOf(stop, i, all.length),
       b = BODIES[body]
     const from: [number, number] = [centroid(b.quad)[0], b.foot],
       to: [number, number] = [0.5 + offset(stop) + dx, foot]
@@ -99,7 +106,7 @@ export const SEATS: Seat[] = PROJECTS.flatMap((project, stop) =>
       c,
       project,
       stop,
-      two: all.length > 1,
+      grouped: all.length > 1,
       quad: outset(quad),
       radius: b.radius.map(r => (r * k) / W) as R4,
       size: coverSize(quad),
@@ -110,7 +117,9 @@ export const SEATS: Seat[] = PROJECTS.flatMap((project, stop) =>
   }),
 )
 export const seat = (id: string) => SEATS.find(s => s.id === id)!
-export const firstOf = (stop: number) => SEATS.filter(s => s.stop === stop).at(-1)! // the computer that a dive enters if none was chosen
+// the computer that a dive enters if none was chosen: the one in front
+export const firstOf = (stop: number) =>
+  SEATS.filter(s => s.stop === stop).reduce((a, b) => (b.stamp.to[1] > a.stamp.to[1] ? b : a))
 export const HOME = firstOf(0).id
 export const STAMPS = SEATS.map(s => s.stamp).sort((a, b) => a.to[1] - b.to[1]) // back to front
 
@@ -158,7 +167,7 @@ export const ownName = (id: string) => {
   const i = OWN.findIndex(s => s.id === id)
   return i < 0 ? -1 : PROJECTS.length + i
 }
-// Where one stop fills the screen, a pair is wider than it, so the name and the text go with the computer that is in the middle.
+// Where one stop fills the screen, a group is wider than it, so the name and the text go with the computer that is in the middle.
 export const narrow = (vis: number) => vis <= GAP * 1.6 // vis: the part of the painting's width that the window shows
 export const drift = (stop: number, pan: number, vis: number) => {
   if (!narrow(vis)) return 0

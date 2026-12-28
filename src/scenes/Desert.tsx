@@ -10,7 +10,6 @@ import { REDUCED } from '../reduced'
 import { scroll } from '../scroll'
 import { ARRIVE, PASS, type Feed, type WorldFrame } from '../worlds/shared'
 import { drift, firstOf, offset, SEATS } from './field'
-import { FIRST, PAIR } from './row'
 import { Screen } from './Screen'
 import { useCalm } from './useCalm'
 import { useDesertInput } from './useDesertInput'
@@ -164,7 +163,7 @@ export function Desert({ dive, around, active, lit, mobile, onState }: Props) {
       dt = Math.min(0.05, (now - (lastFrame.current || now)) / 1000),
       dim = 1 - smooth(0.2, 0.5, p)
     lastFrame.current = now
-    for (const { id, two } of SEATS) {
+    for (const { id, grouped } of SEATS) {
       const part = parts[id]
       if (e.isOff(id)) {
         if (!part.away) {
@@ -175,7 +174,7 @@ export function Desert({ dive, around, active, lit, mobile, onState }: Props) {
         continue
       }
       part.away = false
-      const inMiddle = two && row.at.current !== PAIR && id === targetId && !row.isWide()
+      const inMiddle = grouped && id === targetId && !row.isWide()
       const wanted = hover === id || inMiddle ? 1 : 0
       part.light += (wanted - part.light) * (1 - Math.exp(-dt / (wanted ? HOVER.in : HOVER.out)))
       const quad = e.projectQuad(id),
@@ -281,7 +280,7 @@ export function Desert({ dive, around, active, lit, mobile, onState }: Props) {
           </button>
           <div className="dots">
             {Array.from({ length: row.row.count }, (_, i) => (
-              <span key={i} className={i === row.row.at || (row.row.at === PAIR && i < FIRST) ? 'on' : ''} />
+              <span key={i} className={i === row.row.at ? 'on' : ''} />
             ))}
           </div>
         </div>

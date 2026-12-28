@@ -8,7 +8,7 @@ My personal site. You scroll into a painting: into the monitor on the desk, into
 
 ## What is on the screens
 
-- **[Engram](https://github.com/EthanGabis/ethans-engram):** long-term memory for AI agents. One screen opens its monitor, the other a demo with recorded agent runs.
+- **[Engram](https://github.com/EthanGabis/ethans-engram):** long-term memory for AI agents. The screens open its monitor, its launch film, and a demo with recorded agent runs.
 - **[Mic](https://hebrew-tts.com):** Hebrew text to speech.
 
 ## How it works
@@ -46,7 +46,7 @@ Add an entry to `PROJECTS` in [`src/projects.tsx`](src/projects.tsx):
 
 Every screen has the same layout and the same movement: a title and the `tag`, then up close the name and the `text`. The title is the `label` of the computer, and “Website” without one. Keep the `tag` under 40 characters: it has three lines on the small screen.
 
-A project can have two computers, side by side. A computer can bring its own page (`world`) and its own style for the name (`mark`). With `npm run dev`, `?projects=8` fills the desert with stand-ins.
+A project can have up to three computers. The first choice is the one in front. A computer can bring its own page (`world`) and its own style for the name (`mark`). With `npm run dev`, `?projects=8` fills the desert with stand-ins.
 
 ## Run it
 
