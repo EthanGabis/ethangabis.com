@@ -57,7 +57,7 @@ export const PROJECTS: Project[] = [
     colors: ['#7ff3ff', '#9e80ff'],
     mark: plain('Engram', ['#f4f1ff', '#a99bff']),
     line: 'Long-term memory for AI agents.',
-    more: 'On Microsoft’s RHELM benchmark it scores 36.4%. The full history in context scores 33.9%, and the next best memory system 33.6%.',
+    more: 'In July 2026 it scored 36.4% on Microsoft’s RHELM benchmark, above every published system with the same reader model. The best of those scored 33.9%.',
     links: [
       { href: REPO_URL, icon: 'github', label: 'Code' },
       { href: PAPER_URL, icon: 'page', label: 'Paper' },
