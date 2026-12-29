@@ -769,6 +769,16 @@ html:not(.mobile) .world-vp {
   color: #0b0b12;
   font-size: 16px;
 }
+/* a film that starts by itself starts before this button shows */
+.site.film button.pill.late {
+  animation: late 0.3s 1.2s both;
+}
+@keyframes late {
+  from {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
 /* a phone on its side: the film has the whole height */
 @media (max-height: 500px) {
   html:not(.mobile) .site.film {
