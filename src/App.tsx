@@ -15,6 +15,7 @@ import { HOME } from './scenes/field'
 import { MEADOW, Meadow } from './scenes/Meadow'
 import { scroll } from './scroll'
 import { PASS } from './worlds/shared'
+import { startTracking, track } from './track'
 
 // progress of the meadow's dive
 const LIT = 0.8 // the computers switch on, so they are open on arrival
@@ -48,7 +49,8 @@ export default function App() {
   const { engine: meadowEngine, onFrame: onMeadowFrame } = meadow
   const { engine: desertEngine } = desert
   useEffect(() => {
-    if (steady) void opening(meadowEngine.current!, desertEngine.current)
+    if (steady)
+      void opening(meadowEngine.current!, desertEngine.current).then(() => setTimeout(startTracking, 2500))
   }, [steady, meadowEngine, desertEngine])
 
   const [near, setNear] = useState(false)
@@ -87,6 +89,9 @@ export default function App() {
     scroll.bind('meadow', wasInside ? 1 : 0, p => outer.setProgress(p), onEdge)
     if (wasInside && divesOut.current) scroll.tween(0)
   }, [scene, steady, meadow.ready, desert.ready, meadowEngine, desertEngine])
+  useEffect(() => {
+    if (open.arrived) track('project_opened', { project: open.target })
+  }, [open.arrived, open.target])
   useEffect(() => scroll.lock(open.arrived), [open.arrived]) // the page of a project has the wheel for itself
 
   // One level back: a project, its cover, the desert, the meadow. Escape leaves out the cover.

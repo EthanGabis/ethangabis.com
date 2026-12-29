@@ -68,6 +68,7 @@ npm run dev
 | [`src/scenes/`](src/scenes) | the meadow and the desert: configuration, places, input |
 | [`src/worlds/`](src/worlds) | what is behind each computer's screen |
 | [`src/scroll.ts`](src/scroll.ts) | wheel, touch and keys, as one progress value |
+| [`src/track.ts`](src/track.ts) | anonymous counts in PostHog: no cookies, no recordings, only on ethangabis.com |
 | `public/demo`, `public/monitor` | copied from the Engram repository by `npm run sync`; change them there |
 | [`tools/painting/`](tools/painting) | the scripts that cleaned the edges of the painting's planes |
 

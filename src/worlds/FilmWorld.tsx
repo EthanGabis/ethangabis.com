@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { MOBILE } from '../mobile'
 import { REDUCED } from '../reduced'
+import { track } from '../track'
 
 const SRC = '/film/engram'
+const MARKS = [25, 50, 75, 95] // percent of the film
 const PATIENCE = 5000 // ms for the sharp copy to start, then the plain one takes its place
 
 // The launch film. It loads on the way in, plays on arrival and stops on the way out. A browser that has seen no click yet
@@ -13,6 +15,8 @@ export function FilmWorld({ near, arrived }: { near: boolean; arrived: boolean }
   const [wanted, setWanted] = useState(false)
   const [started, setStarted] = useState(false)
   const [silent, setSilent] = useState(false)
+  const pressed = useRef(false)
+  const seen = useRef(0) // marks that are already counted
   if (near && !wanted) setWanted(true)
 
   const captions = (on: boolean) => {
@@ -24,7 +28,17 @@ export function FilmWorld({ near, arrived }: { near: boolean; arrived: boolean }
   useEffect(() => {
     const film = video.current!
     if (!arrived) return film.pause()
-    if (REDUCED) return
+    // what a visitor sees who waited: a film, or a picture with a button
+    const verdict = setTimeout(() => {
+      if (film.currentTime > 0) return
+      track('film_waits', {
+        reduced: REDUCED,
+        paused: film.paused,
+        ready: film.readyState,
+        error: film.error?.message ?? '',
+      })
+    }, 2 * PATIENCE)
+    if (REDUCED) return () => clearTimeout(verdict)
     let here = true
     const late = setTimeout(() => {
       if (film.paused || film.currentTime > 0) return
@@ -41,17 +55,36 @@ export function FilmWorld({ near, arrived }: { near: boolean; arrived: boolean }
     return () => {
       here = false
       clearTimeout(late)
+      clearTimeout(verdict)
     }
   }, [arrived])
 
   const playWithSound = () => {
     const film = video.current!
+    pressed.current = true
+    track('film_button', { started })
     if (!started) takePlainCopy()
     film.muted = false
     film.currentTime = 0
     captions(false)
     setSilent(false)
     film.play().catch(() => {})
+  }
+
+  const onPlaying = () => {
+    if (started) return
+    setStarted(true)
+    const film = video.current!
+    track('film_started', {
+      copy: film.currentSrc.split('/').pop()!,
+      sound: !film.muted,
+      button: pressed.current,
+    })
+  }
+  const onTime = () => {
+    const film = video.current!
+    while (film.currentTime / film.duration >= MARKS[seen.current] / 100)
+      track('film_watched', { percent: MARKS[seen.current++], sound: !film.muted })
   }
 
   return (
@@ -62,7 +95,8 @@ export function FilmWorld({ near, arrived }: { near: boolean; arrived: boolean }
           controls={arrived}
           playsInline
           preload={wanted ? 'auto' : 'none'}
-          onPlaying={() => setStarted(true)}
+          onPlaying={onPlaying}
+          onTimeUpdate={onTime}
           onVolumeChange={ev => ev.currentTarget.muted || setSilent(false)}
         >
           {!MOBILE && <source src={`${SRC}.av1.mp4`} type='video/mp4; codecs="av01.0.12M.10, mp4a.40.2"' />}
